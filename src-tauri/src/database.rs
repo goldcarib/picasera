@@ -4,7 +4,7 @@ use std::fs;
 
 /// Database wrapper for Picasera
 pub struct Database {
-    conn: Connection,
+    pub conn: Connection,
 }
 
 impl Database {
@@ -588,7 +588,10 @@ impl Database {
     }
     
     /// Gets all photos with optional filters
+    /// Uses bulk queries for colors and tags to avoid N+1 query problem
     pub fn get_photos(&self, filters: &PhotoFilters) -> Result<Vec<crate::models::Photo>, String> {
+        use std::collections::HashMap;
+        
         let mut query = String::from(
             "SELECT path, date_created, width, height, size, year, month, is_raw, 
                     raw_format, country, country_name, aspect_ratio, rating
@@ -645,7 +648,7 @@ impl Database {
                 country: row.get(9)?,
                 country_name: row.get(10)?,
                 aspect_ratio: row.get(11)?,
-                rating: row.get(12).unwrap_or(0), // Default to 0 if column doesn't exist yet
+                rating: row.get(12).unwrap_or(0),
                 exif: None,
                 dominant_colors: None,
                 tags: None,
@@ -655,11 +658,63 @@ impl Database {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("Failed to collect photos: {}", e))?;
         
-        // Load colors and tags for all photos
-        // This is efficient because they are stored in separate indexed tables
+        // OPTIMIZATION: Load ALL colors in a single query instead of N queries
+        let mut colors_map: HashMap<String, Vec<crate::models::RgbColor>> = HashMap::new();
+        {
+            let mut color_stmt = self.conn.prepare(
+                "SELECT photo_path, r, g, b FROM photo_colors ORDER BY photo_path, position"
+            ).map_err(|e| format!("Failed to prepare colors statement: {}", e))?;
+            
+            let color_rows = color_stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    crate::models::RgbColor {
+                        r: row.get(1)?,
+                        g: row.get(2)?,
+                        b: row.get(3)?,
+                    }
+                ))
+            }).map_err(|e| format!("Failed to query colors: {}", e))?;
+            
+            for row in color_rows {
+                let (path, color) = row.map_err(|e| format!("Failed to read color row: {}", e))?;
+                colors_map.entry(path).or_insert_with(Vec::new).push(color);
+            }
+        }
+        
+        // OPTIMIZATION: Load ALL tags in a single query instead of N queries
+        let mut tags_map: HashMap<String, Vec<crate::models::Tag>> = HashMap::new();
+        {
+            let mut tag_stmt = self.conn.prepare(
+                "SELECT pt.photo_path, t.id, t.name, t.category, t.usage_count, t.created_at
+                 FROM photo_tags pt
+                 JOIN tags t ON pt.tag_id = t.id
+                 ORDER BY pt.photo_path"
+            ).map_err(|e| format!("Failed to prepare tags statement: {}", e))?;
+            
+            let tag_rows = tag_stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    crate::models::Tag {
+                        id: row.get(1)?,
+                        name: row.get(2)?,
+                        category: row.get(3)?,
+                        usage_count: row.get(4)?,
+                        created_at: row.get(5)?,
+                    }
+                ))
+            }).map_err(|e| format!("Failed to query tags: {}", e))?;
+            
+            for row in tag_rows {
+                let (path, tag) = row.map_err(|e| format!("Failed to read tag row: {}", e))?;
+                tags_map.entry(path).or_insert_with(Vec::new).push(tag);
+            }
+        }
+        
+        // Apply colors and tags to photos using the pre-loaded maps
         for photo in &mut photos {
-            photo.dominant_colors = self.get_colors(&photo.path)?;
-            photo.tags = Some(self.get_photo_tags(&photo.path)?);
+            photo.dominant_colors = colors_map.remove(&photo.path);
+            photo.tags = Some(tags_map.remove(&photo.path).unwrap_or_default());
         }
         
         Ok(photos)
@@ -911,6 +966,48 @@ impl Database {
         
         tx.commit()
             .map_err(|e| format!("Failed to commit album transaction: {}", e))?;
+        
+        Ok(())
+    }
+    
+    /// Updates an existing album with its photo associations
+    pub fn update_album(&mut self, album: &crate::models::Album) -> Result<(), String> {
+        let tx = self.conn.transaction()
+            .map_err(|e| format!("Failed to start transaction: {}", e))?;
+        
+        let now = chrono::Utc::now().timestamp();
+        
+        // Update album metadata
+        tx.execute(
+            "UPDATE albums SET name = ?1, updated_at = ?2, parent_id = ?3, folder_path = ?4, is_manual = ?5, is_orphaned = ?6 
+             WHERE id = ?7",
+            rusqlite::params![
+                album.name,
+                now,
+                album.parent_id,
+                album.folder_path,
+                album.is_manual,
+                album.is_orphaned,
+                album.id
+            ],
+        ).map_err(|e| format!("Failed to update album: {}", e))?;
+        
+        // Delete existing photo associations
+        tx.execute(
+            "DELETE FROM album_photos WHERE album_id = ?1",
+            rusqlite::params![album.id],
+        ).map_err(|e| format!("Failed to delete old album-photo associations: {}", e))?;
+        
+        // Insert new photo associations
+        for photo_path in &album.photo_paths {
+            tx.execute(
+                "INSERT INTO album_photos (album_id, photo_path, added_at) VALUES (?1, ?2, ?3)",
+                rusqlite::params![album.id, photo_path, now],
+            ).map_err(|e| format!("Failed to insert album-photo association: {}", e))?;
+        }
+        
+        tx.commit()
+            .map_err(|e| format!("Failed to commit album update transaction: {}", e))?;
         
         Ok(())
     }

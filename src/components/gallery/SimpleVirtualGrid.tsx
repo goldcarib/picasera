@@ -13,7 +13,7 @@ interface SimpleVirtualGridProps {
 }
 
 const ITEM_SIZE = 208; // 200px + 8px gap
-const OVERSCAN = 5; // Render 5 extra rows above/below for smoother scrolling
+const OVERSCAN = 10; // Render 10 extra rows above/below for smoother scrolling
 
 export const SimpleVirtualGrid: React.FC<SimpleVirtualGridProps> = ({
   photos,

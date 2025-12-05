@@ -54,7 +54,7 @@ export const PhotoThumbnail: React.FC<PhotoThumbnailProps> = React.memo(
           });
         },
         {
-          rootMargin: '2000px', // Load ~10 rows (60-80 thumbnails) before entering viewport
+          rootMargin: '4000px', // Load ~20 rows (120-160 thumbnails) before entering viewport
           threshold: 0.01,
         }
       );
@@ -66,28 +66,25 @@ export const PhotoThumbnail: React.FC<PhotoThumbnailProps> = React.memo(
       };
     }, [isVisible]);
 
-    // Load image with progressive enhancement: original first, then thumbnail if available
+    // Load image immediately with original, then upgrade to thumbnail if available
     useEffect(() => {
       if (!isVisible || thumbnailUrl) return;
 
-      // Start with original image for immediate display (fast startup)
+      // Show original image IMMEDIATELY (no waiting)
       const originalUrl = convertFileSrc(photo.path);
       setThumbnailUrl(originalUrl);
 
-      // Asynchronously check if thumbnail exists and upgrade to it
-      // This improves scrolling performance without delaying initial load
+      // Then check for cached thumbnail in background and upgrade if available
       invoke<string | null>('get_cached_thumbnail_command', { photoPath: photo.path })
         .then(cachedPath => {
           if (cachedPath) {
-            // Thumbnail exists - upgrade to it for better performance
+            // Thumbnail exists - upgrade to it (smaller file = better scroll performance)
             const thumbnailSrc = convertFileSrc(cachedPath);
             setThumbnailUrl(thumbnailSrc);
           }
-          // If no thumbnail, keep using original (already set)
         })
-        .catch(err => {
-          // If thumbnail check fails, keep using original
-          console.debug('Thumbnail check failed, using original:', err);
+        .catch(() => {
+          // Ignore errors - we're already showing the original
         });
     }, [isVisible, photo.path, thumbnailUrl]);
 

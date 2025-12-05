@@ -185,6 +185,7 @@ export const AlbumList: React.FC<AlbumListProps> = ({
                   onKeyDown={(e) => handleEditKeyDown(e, album.id)}
                   onBlur={() => handleSaveEdit(album.id)}
                   className="flex-1 bg-gray-700 text-white px-2 py-1 rounded text-sm focus:outline-none focus:ring-1 focus:ring-white/40"
+                  autoComplete="off"
                   maxLength={100}
                 />
               </div>

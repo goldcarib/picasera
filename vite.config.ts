@@ -12,6 +12,11 @@ export default defineConfig(async () => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  
+  // Remove console.logs in production builds for better performance
+  esbuild: {
+    drop: process.env.NODE_ENV === 'production' ? ['console', 'debugger'] : [],
+  },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

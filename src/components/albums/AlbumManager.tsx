@@ -91,6 +91,7 @@ export const AlbumManager: React.FC<AlbumManagerProps> = ({ onCreateAlbum }) => 
                   placeholder="Enter album name..."
                   className="w-full px-3 py-2 bg-gray-700 text-white rounded-lg border border-gray-600 focus:border-blue-500 focus:outline-none"
                   autoFocus
+                  autoComplete="off"
                   maxLength={100}
                 />
                 <p className="text-xs text-gray-400 mt-1">

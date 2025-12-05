@@ -75,8 +75,12 @@ export const PhotoContextMenu: React.FC<PhotoContextMenuProps> = ({
   }
 
   const handleAction = (action: () => void) => {
-    action();
+    // Close menu first to avoid z-index conflicts
     onClose();
+    // Use setTimeout to ensure state updates don't conflict
+    setTimeout(() => {
+      action();
+    }, 0);
   };
 
   return (

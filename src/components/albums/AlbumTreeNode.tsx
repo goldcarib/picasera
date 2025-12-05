@@ -174,6 +174,7 @@ export const AlbumTreeNode: React.FC<AlbumTreeNodeProps> = ({
           onKeyDown={handleKeyDown}
           onBlur={handleSaveEdit}
           onClick={(e) => e.stopPropagation()}
+          autoComplete="off"
           className="flex-1 bg-white/10 px-2 py-1 rounded text-sm outline-none focus:ring-2 focus:ring-blue-500"
         />
       ) : (

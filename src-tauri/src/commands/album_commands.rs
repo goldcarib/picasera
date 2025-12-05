@@ -5,6 +5,8 @@ use uuid::Uuid;
 /// Creates a new album with optional parent
 #[tauri::command]
 pub fn create_album_command(name: String, parent_id: Option<String>) -> Result<Album, String> {
+    eprintln!("🦀 create_album_command called: name={}, parent_id={:?}", name, parent_id);
+    
     // Validate name
     let trimmed_name = name.trim();
     if trimmed_name.is_empty() {
@@ -35,12 +37,11 @@ pub fn create_album_command(name: String, parent_id: Option<String>) -> Result<A
         is_orphaned: false,        // New albums are not orphaned
     };
     
-    // Load existing albums
-    let mut albums = repository::load_albums()?;
-    albums.push(album.clone());
-    
-    // Save updated albums with hierarchy validation
-    repository::save_albums_with_hierarchy(&albums)?;
+    eprintln!("💾 Inserting new album directly to database...");
+    // Directly insert the new album (much faster than loading all albums)
+    let mut db = crate::database::Database::new()?;
+    db.insert_album(&album)?;
+    eprintln!("✅ Album created successfully");
     
     Ok(album)
 }
@@ -54,41 +55,73 @@ pub fn get_albums_command() -> Result<Vec<Album>, String> {
 /// Adds a photo to an album
 #[tauri::command]
 pub fn add_photo_to_album_command(album_id: String, photo_path: String) -> Result<(), String> {
-    let mut albums = repository::load_albums()?;
+    eprintln!("🦀 add_photo_to_album_command called: album_id={}, photo_path={}", album_id, photo_path);
     
-    let album = albums
-        .iter_mut()
-        .find(|a| a.id == album_id)
-        .ok_or_else(|| "Album not found".to_string())?;
+    let db = crate::database::Database::new()?;
     
-    // Don't add duplicates
-    if !album.photo_paths.contains(&photo_path) {
-        album.photo_paths.push(photo_path);
+    // Check if the association already exists
+    let existing = db.conn.query_row(
+        "SELECT COUNT(*) FROM album_photos WHERE album_id = ?1 AND photo_path = ?2",
+        rusqlite::params![album_id, photo_path],
+        |row| row.get::<_, i64>(0)
+    ).map_err(|e| format!("Failed to check existing association: {}", e))?;
+    
+    if existing > 0 {
+        eprintln!("⚠️  Photo already in album, skipping");
+        return Ok(());
     }
     
-    repository::save_albums(&albums)?;
+    // Verify album exists
+    let album_exists = db.conn.query_row(
+        "SELECT COUNT(*) FROM albums WHERE id = ?1",
+        rusqlite::params![album_id],
+        |row| row.get::<_, i64>(0)
+    ).map_err(|e| format!("Failed to check album existence: {}", e))?;
+    
+    if album_exists == 0 {
+        eprintln!("❌ Album not found: {}", album_id);
+        return Err("Album not found".to_string());
+    }
+    
+    // Add the photo to the album
+    let now = chrono::Utc::now().timestamp();
+    db.conn.execute(
+        "INSERT INTO album_photos (album_id, photo_path, added_at) VALUES (?1, ?2, ?3)",
+        rusqlite::params![album_id, photo_path, now],
+    ).map_err(|e| format!("Failed to add photo to album: {}", e))?;
+    
+    eprintln!("✅ Photo added to album successfully");
+    
     Ok(())
 }
 
 /// Removes a photo from an album
 #[tauri::command]
 pub fn remove_photo_from_album_command(album_id: String, photo_path: String) -> Result<(), String> {
-    let mut albums = repository::load_albums()?;
+    eprintln!("🦀 remove_photo_from_album_command called: album_id={}, photo_path={}", album_id, photo_path);
     
-    let album = albums
-        .iter_mut()
-        .find(|a| a.id == album_id)
-        .ok_or_else(|| "Album not found".to_string())?;
+    let db = crate::database::Database::new()?;
     
-    album.photo_paths.retain(|p| p != &photo_path);
+    // Remove the photo from the album
+    let rows_affected = db.conn.execute(
+        "DELETE FROM album_photos WHERE album_id = ?1 AND photo_path = ?2",
+        rusqlite::params![album_id, photo_path],
+    ).map_err(|e| format!("Failed to remove photo from album: {}", e))?;
     
-    repository::save_albums(&albums)?;
+    if rows_affected == 0 {
+        eprintln!("⚠️  Photo was not in album");
+    } else {
+        eprintln!("✅ Photo removed from album successfully");
+    }
+    
     Ok(())
 }
 
 /// Renames an album
 #[tauri::command]
 pub fn rename_album_command(album_id: String, new_name: String) -> Result<(), String> {
+    eprintln!("🦀 rename_album_command called: album_id={}, new_name={}", album_id, new_name);
+    
     // Validate name
     let trimmed_name = new_name.trim();
     if trimmed_name.is_empty() {
@@ -99,24 +132,46 @@ pub fn rename_album_command(album_id: String, new_name: String) -> Result<(), St
         return Err("Album name too long (max 100 characters)".to_string());
     }
     
-    let mut albums = repository::load_albums()?;
+    let db = crate::database::Database::new()?;
+    let now = chrono::Utc::now().timestamp();
     
-    let album = albums
-        .iter_mut()
-        .find(|a| a.id == album_id)
-        .ok_or_else(|| "Album not found".to_string())?;
+    // Update the album name
+    let rows_affected = db.conn.execute(
+        "UPDATE albums SET name = ?1, updated_at = ?2 WHERE id = ?3",
+        rusqlite::params![trimmed_name, now, album_id],
+    ).map_err(|e| format!("Failed to rename album: {}", e))?;
     
-    album.name = trimmed_name.to_string();
+    if rows_affected == 0 {
+        return Err("Album not found".to_string());
+    }
     
-    repository::save_albums(&albums)?;
+    eprintln!("✅ Album renamed successfully");
     Ok(())
 }
 
 /// Deletes an album
 #[tauri::command]
 pub fn delete_album_command(album_id: String) -> Result<(), String> {
-    let mut albums = repository::load_albums()?;
-    albums.retain(|a| a.id != album_id);
-    repository::save_albums(&albums)?;
+    eprintln!("🦀 delete_album_command called: album_id={}", album_id);
+    
+    let db = crate::database::Database::new()?;
+    
+    // Delete album photos first (foreign key constraint)
+    db.conn.execute(
+        "DELETE FROM album_photos WHERE album_id = ?1",
+        rusqlite::params![album_id],
+    ).map_err(|e| format!("Failed to delete album photos: {}", e))?;
+    
+    // Delete the album
+    let rows_affected = db.conn.execute(
+        "DELETE FROM albums WHERE id = ?1",
+        rusqlite::params![album_id],
+    ).map_err(|e| format!("Failed to delete album: {}", e))?;
+    
+    if rows_affected == 0 {
+        return Err("Album not found".to_string());
+    }
+    
+    eprintln!("✅ Album deleted successfully");
     Ok(())
 }

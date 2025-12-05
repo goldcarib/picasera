@@ -83,19 +83,20 @@ fn get_albums_path() -> Result<PathBuf, String> {
 }
 
 /// Saves albums to SQLite database
-/// IMPORTANT: Only inserts NEW albums. Does NOT delete existing albums.
-/// This preserves user-created manual albums when importing new folders.
+/// Saves albums to the database
+/// - Inserts new albums
+/// - Updates existing albums (including photo associations)
+/// - Does NOT delete albums that aren't in the provided list
 pub fn save_albums(albums: &[crate::models::Album]) -> Result<(), String> {
     let mut db = Database::new()?;
     
-    // Load existing albums to check which ones are new
+    // Load existing albums to check which ones are new vs existing
     let existing_albums = db.get_albums()?;
     let existing_ids: std::collections::HashSet<String> = 
         existing_albums.iter().map(|a| a.id.clone()).collect();
     
-    // Only insert NEW albums (skip existing ones to preserve them)
     let mut new_count = 0;
-    let mut skipped_count = 0;
+    let mut updated_count = 0;
     
     for album in albums {
         if !existing_ids.contains(&album.id) {
@@ -103,12 +104,13 @@ pub fn save_albums(albums: &[crate::models::Album]) -> Result<(), String> {
             db.insert_album(album)?;
             new_count += 1;
         } else {
-            // Album already exists - skip it to preserve user data
-            skipped_count += 1;
+            // Album already exists - update it
+            db.update_album(album)?;
+            updated_count += 1;
         }
     }
     
-    eprintln!("Inserted {} new albums (skipped {} existing)", new_count, skipped_count);
+    eprintln!("Saved albums: {} new, {} updated", new_count, updated_count);
     
     Ok(())
 }

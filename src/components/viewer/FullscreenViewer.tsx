@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback, useState, useRef } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { X, ChevronLeft, ChevronRight, Info, RotateCw, ZoomIn, ZoomOut, Maximize2, Minimize2, Crop, Sliders, Play, Pause, HelpCircle, Maximize, Palette, FolderOpen, Trash2, FolderPlus, Printer, Share2 } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Info, RotateCw, ZoomIn, ZoomOut, Maximize2, Minimize2, Crop, Sliders, Play, Pause, HelpCircle, Maximize, FolderOpen, Trash2, FolderPlus, Printer, Share2 } from 'lucide-react';
 import { Photo, Face, Person, Album } from '../../types';
 import { ExifPanel } from './ExifPanel';
 import { CropOverlay } from './CropOverlay';
@@ -33,6 +33,7 @@ interface FullscreenViewerProps {
   onAlbumsChanged?: () => void;
   onDeletePhoto?: (photo: Photo) => void;
   onTagClick?: (tagName: string) => void;
+  slideshowSpeed?: 'slow' | 'normal' | 'fast';
 }
 
 interface ZoomState {
@@ -72,6 +73,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
   onAlbumsChanged,
   onDeletePhoto,
   onTagClick,
+  slideshowSpeed: slideshowSpeedSetting = 'normal',
 }) => {
   const imageUrl = convertFileSrc(photo.path);
   const filename = photo.path.split(/[\\/]/).pop() || '';
@@ -107,8 +109,10 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
   
   // Slideshow state
   const [slideshowActive, setSlideshowActive] = useState(false);
-  const [slideshowSpeed, setSlideshowSpeed] = useState(3000); // 3 seconds default
   const slideshowTimerRef = useRef<number | null>(null);
+  
+  // Convert slideshow speed setting to milliseconds
+  const slideshowSpeed = slideshowSpeedSetting === 'slow' ? 5000 : slideshowSpeedSetting === 'fast' ? 2000 : 3000;
   
   // True fullscreen state
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -151,6 +155,8 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
   const animationFrameRef = useRef<number | null>(null);
   
   const { rotateImage, cropImage, applyFilters, indexSinglePhoto, loadFaces, showInFolder, addPhotoToAlbum, createAlbum, printPhoto, sharePhoto, setPhotoRating } = useTauri();
+
+
 
   // Helper to add edited photo to index and notify parent
   const addEditedPhotoToIndex = async (newPhotoPath: string) => {
@@ -881,7 +887,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
           break;
       }
     },
-    [onClose, onNext, onPrevious, showExif, handleRotate, cropMode, filterMode, colorGradingMode, faceTaggingMode, processing, handleRatingChange]
+    [onClose, onNext, onPrevious, showExif, handleRotate, cropMode, filterMode, colorGradingMode, faceTaggingMode, processing, handleRatingChange, toggleSlideshow, toggleFullscreen, handleZoomIn, handleZoomOut, handleFitToScreen, handleActualSize, toggleFaceTagging]
   );
 
   useEffect(() => {
@@ -917,7 +923,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
         slideshowTimerRef.current = null;
       }
     };
-  }, [slideshowActive, slideshowSpeed, hasNext, onNext, cropMode, filterMode, faceTaggingMode, processing]);
+  }, [slideshowActive, slideshowSpeed, hasNext, onNext, cropMode, filterMode, faceTaggingMode, processing, currentIndex]);
 
   // Trigger entrance animation
   useEffect(() => {
@@ -1161,6 +1167,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
             >
               <Sliders className="w-6 h-6" />
             </button>
+            {/* Color grading button - temporarily disabled (controls not working)
             <button
               onClick={() => setColorGradingMode(true)}
               disabled={processing || cropMode || filterMode || colorGradingMode}
@@ -1172,6 +1179,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
             >
               <Palette className="w-6 h-6" />
             </button>
+            */}
             {/* Face tagging disabled - feature not ready
             <button
               onClick={toggleFaceTagging}
@@ -1279,8 +1287,8 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
         onDoubleClick={!faceTaggingMode ? handleDoubleClick : undefined}
         style={{ cursor: faceTaggingMode ? 'default' : (zoomState.fitToScreen || zoomState.level <= 1.0 ? 'default' : panState.dragging ? 'grabbing' : 'grab') }}
       >
-        {/* Previous image (fading out) - shown during transition */}
-        {isTransitioning && previousPhoto && previousPhoto.path !== photo.path && (
+        {/* Previous image (fading out) - shown during transition (disabled during slideshow) */}
+        {!slideshowActive && isTransitioning && previousPhoto && previousPhoto.path !== photo.path && (
           <img
             src={convertFileSrc(previousPhoto.path)}
             alt=""
@@ -1299,6 +1307,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
           ref={imageRef}
           src={imageUrl}
           alt={filename}
+          key={photo.path}
           className={`${zoomState.fitToScreen ? 'max-w-full max-h-full object-contain' : 'select-none'} ${filterMode ? 'filter-preview' : ''}`}
           draggable={false}
           style={
@@ -1397,30 +1406,15 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
         </button>
       )}
 
-      {/* Slideshow speed controls */}
+      {/* Slideshow indicator */}
       {!cropMode && !filterMode && !faceTaggingMode && slideshowActive && (
         <div className={`absolute bottom-24 left-1/2 -translate-x-1/2 transition-all duration-300 ease-in-out ${
           showUI ? 'translate-y-0 opacity-100' : 'translate-y-8 opacity-0'
         }`}>
           <div className="flex items-center gap-2 bg-black/80 backdrop-blur-md rounded-lg px-4 py-2">
-            <span className="text-sm text-gray-400">Speed:</span>
-            {[
-              { label: 'Slow', value: 5000 },
-              { label: 'Normal', value: 3000 },
-              { label: 'Fast', value: 1500 },
-            ].map((option) => (
-              <button
-                key={option.value}
-                onClick={() => setSlideshowSpeed(option.value)}
-                className={`px-3 py-1 rounded-lg text-sm transition-colors ${
-                  slideshowSpeed === option.value
-                    ? 'bg-white/90 text-black font-medium'
-                    : 'bg-white/10 text-gray-300 hover:bg-white/20'
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
+            <span className="text-sm text-gray-400">
+              Slideshow: {slideshowSpeedSetting === 'slow' ? 'Slow' : slideshowSpeedSetting === 'fast' ? 'Fast' : 'Normal'}
+            </span>
           </div>
         </div>
       )}

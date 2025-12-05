@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import { useAppStore } from '../stores';
-import { Image as ImageIcon, FolderOpen, ChevronLeft, ChevronRight, Settings as SettingsIcon, X, Grid3x3, LayoutGrid, Folder, Plus, CheckSquare, Cloud } from 'lucide-react';
+import { Image as ImageIcon, FolderOpen, ChevronLeft, ChevronRight, Settings as SettingsIcon, X, Grid3x3, LayoutGrid, Folder, Plus, CheckSquare } from 'lucide-react';
 import { GalleryGrid } from './gallery/GalleryGrid';
 import { JustifiedGalleryGrid } from './gallery/JustifiedGalleryGrid';
 import { FullscreenViewer } from './viewer/FullscreenViewer';
@@ -511,18 +511,6 @@ export const GalleryView: React.FC = () => {
     setCurrentPhotoIndex(null);
   };
 
-  const handleNext = () => {
-    if (currentPhotoIndex !== null && currentPhotoIndex < filteredPhotos.length - 1) {
-      setCurrentPhotoIndex(currentPhotoIndex + 1);
-    }
-  };
-
-  const handlePrevious = () => {
-    if (currentPhotoIndex !== null && currentPhotoIndex > 0) {
-      setCurrentPhotoIndex(currentPhotoIndex - 1);
-    }
-  };
-
   const handleFilterChange = (year: number | null, month: number | null) => {
     setFilters(year, month);
     setCurrentPhotoIndex(null); // Close viewer when filters change
@@ -615,11 +603,18 @@ export const GalleryView: React.FC = () => {
   };
 
   const handleRemoveFromAlbum = async (photo: Photo) => {
-    if (!selectedAlbumId) return;
+    console.log('🗑️ handleRemoveFromAlbum called:', { selectedAlbumId, photoPath: photo.path });
+    if (!selectedAlbumId) {
+      console.log('❌ No album selected, cannot remove');
+      return;
+    }
 
     try {
+      console.log('📤 Calling removePhotoFromAlbum...');
       await removePhotoFromAlbum(selectedAlbumId, photo.path);
+      console.log('✅ Photo removed, reloading albums...');
       await loadAlbums();
+      console.log('✅ Albums reloaded');
     } catch (error) {
       console.error('Failed to remove photo from album:', error);
       alert(`Failed to remove photo from album: ${error instanceof Error ? error.message : 'Unknown error'}`);
@@ -630,10 +625,14 @@ export const GalleryView: React.FC = () => {
     if (!albumPickerPhoto) return;
 
     try {
+      console.log('📸 Adding photo to album:', { albumId, photoPath: albumPickerPhoto.path });
       await addPhotoToAlbum(albumId, albumPickerPhoto.path);
+      console.log('✅ Photo added successfully, reloading albums...');
       await loadAlbums();
+      console.log('✅ Albums reloaded, current count:', albums.length);
+      setAlbumPickerPhoto(null); // Close the dialog
     } catch (error) {
-      console.error('Failed to add photo to album:', error);
+      console.error('❌ Failed to add photo to album:', error);
       alert(`Failed to add photo to album: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   };
@@ -706,6 +705,19 @@ export const GalleryView: React.FC = () => {
     // Add the tag to the filter (this will trigger filtering)
     addTag(tagName);
   };
+
+  // Navigation handlers for fullscreen viewer (memoized to prevent slideshow issues)
+  const handleNext = useCallback(() => {
+    if (currentPhotoIndex !== null && currentPhotoIndex < filteredPhotos.length - 1) {
+      setCurrentPhotoIndex(currentPhotoIndex + 1);
+    }
+  }, [currentPhotoIndex, filteredPhotos.length]);
+
+  const handlePrevious = useCallback(() => {
+    if (currentPhotoIndex !== null && currentPhotoIndex > 0) {
+      setCurrentPhotoIndex(currentPhotoIndex - 1);
+    }
+  }, [currentPhotoIndex]);
 
   const handleSaveTags = async (tags: { name: string; category?: string }[]) => {
     console.log('🏷️ handleSaveTags called with:', { tags, photoCount: tagEditorPhotos.length });
@@ -1358,6 +1370,7 @@ export const GalleryView: React.FC = () => {
                 selectedPhotos={Array.from(selectedPhotoPaths)}
               />
               
+              {/* Cloud Backup button - temporarily disabled
               <button
                 onClick={async () => {
                   try {
@@ -1373,6 +1386,7 @@ export const GalleryView: React.FC = () => {
               >
                 <Cloud className="w-5 h-5" />
               </button>
+              */}
               
               <button
                 onClick={() => setShowSettings(true)}
@@ -1518,6 +1532,7 @@ export const GalleryView: React.FC = () => {
           onAlbumsChanged={loadAlbums}
           onDeletePhoto={handleDeletePhoto}
           onTagClick={handleTagClick}
+          slideshowSpeed={settings.slideshow_speed}
         />
       )}
 
