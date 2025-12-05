@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "threshold": {
+      "type": "integer",
+      "title": "Similarity Threshold",
+      "description": "Minimum similarity percentage to consider photos as duplicates (0-100)",
+      "default": 90,
+      "minimum": 0,
+      "maximum": 100
+    }
+  }
+}

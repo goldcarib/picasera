@@ -1,0 +1,11 @@
+[package]
+name = "duplicate-finder"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+picasera-extension-api = { path = "../../picasera-extension-api" }
+image = "0.24"
+img_hash = "3.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

@@ -1,0 +1,8 @@
+[package]
+name = "my-extension"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+picasera-extension-api = { path = "../../picasera-extension-api" }
+# Add your dependencies here

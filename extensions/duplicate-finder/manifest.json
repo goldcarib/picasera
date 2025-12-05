@@ -1,0 +1,29 @@
+{
+  "id": "com.picasera.duplicate-finder",
+  "name": "Duplicate Finder",
+  "version": "1.0.0",
+  "description": "Find near-duplicate photos using perceptual hashing",
+  "author": "Picasera Team",
+  "entry_point": "duplicate-finder.exe",
+  "min_app_version": "0.1.0",
+  "permissions": [
+    "read_photos",
+    "read_metadata"
+  ],
+  "ui_hooks": [
+    {
+      "type": "menu",
+      "location": "tools",
+      "label": "Find Duplicates...",
+      "selection": "none"
+    },
+    {
+      "type": "toolbar",
+      "label": "Find Duplicates",
+      "icon": "🔍",
+      "selection": "none"
+    }
+  ],
+  "settings_schema": "settings-schema.json",
+  "is_builtin": true
+}

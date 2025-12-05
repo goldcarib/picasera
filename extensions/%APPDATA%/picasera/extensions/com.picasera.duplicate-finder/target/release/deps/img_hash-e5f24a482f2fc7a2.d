@@ -1,0 +1,11 @@
+C:\Users\marcs\Documents\kiro\picasero\extensions\duplicate-finder\target\release\deps\img_hash-e5f24a482f2fc7a2.d: C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\lib.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\dct.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\alg\mod.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\alg\blockhash.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\traits.rs
+
+C:\Users\marcs\Documents\kiro\picasero\extensions\duplicate-finder\target\release\deps\libimg_hash-e5f24a482f2fc7a2.rlib: C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\lib.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\dct.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\alg\mod.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\alg\blockhash.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\traits.rs
+
+C:\Users\marcs\Documents\kiro\picasero\extensions\duplicate-finder\target\release\deps\libimg_hash-e5f24a482f2fc7a2.rmeta: C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\lib.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\dct.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\alg\mod.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\alg\blockhash.rs C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\traits.rs
+
+C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\lib.rs:
+C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\dct.rs:
+C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\alg\mod.rs:
+C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\alg\blockhash.rs:
+C:\Users\marcs\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\img_hash-3.2.0\src\traits.rs:

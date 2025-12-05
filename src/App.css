@@ -1,0 +1,356 @@
+@import "tailwindcss";
+
+/* Theme CSS Variables - Default values (dark theme) */
+:root {
+  --bg-primary: #111827;
+  --bg-secondary: #1F2937;
+  --bg-tertiary: #374151;
+  --text-primary: #F9FAFB;
+  --text-secondary: #D1D5DB;
+  --accent-primary: #3B82F6;
+  --accent-hover: #2563EB;
+  --border-color: #4B5563;
+}
+
+/* Apply theme colors to body and common elements */
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+/* Override Tailwind's gray colors with theme variables */
+.bg-gray-900 {
+  background-color: var(--bg-primary) !important;
+}
+
+.bg-gray-800 {
+  background-color: var(--bg-secondary) !important;
+}
+
+.bg-gray-700 {
+  background-color: var(--bg-tertiary) !important;
+}
+
+.bg-gray-600 {
+  background-color: var(--bg-tertiary) !important;
+}
+
+/* Text colors */
+.text-white {
+  color: var(--text-primary) !important;
+}
+
+.text-gray-50,
+.text-gray-100,
+.text-gray-200,
+.text-gray-300,
+.text-gray-400 {
+  color: var(--text-secondary) !important;
+}
+
+.text-gray-500,
+.text-gray-600 {
+  color: var(--text-secondary) !important;
+  opacity: 0.8;
+}
+
+/* Black text for light themes */
+.text-black {
+  color: var(--text-primary) !important;
+}
+
+/* Border colors */
+.border-gray-700,
+.border-gray-800,
+.border-gray-600 {
+  border-color: var(--border-color) !important;
+}
+
+/* Accent colors */
+.bg-blue-500,
+.bg-blue-600 {
+  background-color: var(--accent-primary) !important;
+}
+
+.text-blue-500,
+.text-blue-600 {
+  color: var(--accent-primary) !important;
+}
+
+/* Hover states for buttons and interactive elements */
+.hover\:bg-gray-800:hover {
+  background-color: var(--bg-tertiary) !important;
+}
+
+.hover\:bg-gray-700:hover {
+  background-color: var(--bg-tertiary) !important;
+}
+
+.hover\:bg-gray-600:hover {
+  background-color: var(--bg-tertiary) !important;
+}
+
+/* White/light button backgrounds - use secondary color */
+.bg-white,
+.bg-gray-50,
+.bg-gray-100 {
+  background-color: var(--bg-secondary) !important;
+}
+
+/* Hover states for white buttons */
+.hover\:bg-white:hover,
+.hover\:bg-gray-50:hover {
+  background-color: var(--bg-tertiary) !important;
+}
+
+/* Semi-transparent backgrounds (modals, overlays) */
+.bg-black\/50,
+.bg-black\/80 {
+  background-color: rgba(0, 0, 0, 0.5) !important;
+}
+
+/* White with opacity (common for buttons) */
+.bg-white\/90 {
+  background-color: var(--bg-secondary) !important;
+}
+
+.bg-white\/10,
+.bg-white\/5,
+.bg-white\/20 {
+  background-color: var(--bg-tertiary) !important;
+  opacity: 0.6;
+}
+
+.hover\:bg-white\/10:hover,
+.hover\:bg-white\/20:hover {
+  background-color: var(--bg-tertiary) !important;
+  opacity: 0.8;
+}
+
+/* Gray with opacity (modals, panels) */
+.bg-gray-800\/95,
+.bg-gray-800\/90 {
+  background-color: var(--bg-secondary) !important;
+}
+
+.bg-gray-900\/95,
+.bg-gray-900\/90 {
+  background-color: var(--bg-primary) !important;
+}
+
+/* Placeholder text colors */
+.placeholder-white\/40::placeholder,
+.placeholder-gray-400::placeholder {
+  color: var(--text-secondary) !important;
+  opacity: 0.6;
+}
+
+/* Focus ring colors */
+.focus\:ring-white\/20:focus {
+  --tw-ring-color: var(--border-color) !important;
+}
+
+.focus\:border-white\/50:focus {
+  border-color: var(--border-color) !important;
+}
+
+/* Viewer overlays and controls - use theme colors with high opacity for glassy effect */
+/* The backdrop-blur in HTML provides the frosted glass effect */
+.bg-black\/40 {
+  background-color: var(--bg-secondary) !important;
+  opacity: 0.95 !important;
+}
+
+.bg-black\/60 {
+  background-color: var(--bg-secondary) !important;
+  opacity: 0.95 !important;
+}
+
+.bg-black\/80 {
+  background-color: var(--bg-secondary) !important;
+  opacity: 0.95 !important;
+}
+
+.hover\:bg-black\/60:hover {
+  background-color: var(--bg-tertiary) !important;
+  opacity: 0.98 !important;
+}
+
+/* Gradient overlays - ensure text is always readable */
+.bg-gradient-to-b {
+  background: linear-gradient(to bottom, var(--bg-secondary), transparent) !important;
+}
+
+.from-black\/60 {
+  --tw-gradient-from: var(--bg-secondary) !important;
+}
+
+.via-black\/20 {
+  --tw-gradient-via: transparent !important;
+}
+
+/* Border colors for overlays */
+.border-white\/10 {
+  border-color: var(--border-color) !important;
+  opacity: 0.5;
+}
+
+/* ===== ACCENT COLOR OVERRIDES ===== */
+/* Apply accent colors to buttons, icons, and interactive elements */
+
+/* Primary action buttons - use accent color with white text */
+.bg-white\/90 {
+  background-color: var(--accent-primary) !important;
+  color: white !important;
+}
+
+.bg-white\/90:hover,
+.hover\:bg-white:hover {
+  background-color: var(--accent-hover) !important;
+  color: white !important;
+}
+
+/* Disabled state for accent buttons */
+.bg-white\/20 {
+  background-color: var(--accent-primary) !important;
+  opacity: 0.3 !important;
+  color: white !important;
+}
+
+/* Text color override for buttons - ensure white text on accent background */
+.bg-white\/90.text-black,
+button.bg-white\/90 {
+  color: white !important;
+}
+
+/* Icon buttons and small interactive elements */
+.text-blue-400,
+.text-blue-500,
+.text-blue-600 {
+  color: var(--accent-primary) !important;
+}
+
+/* Hover states for icon buttons */
+.hover\:text-blue-400:hover,
+.hover\:text-blue-500:hover {
+  color: var(--accent-hover) !important;
+}
+
+/* Active/selected states - use accent color */
+.bg-white\/30 {
+  background-color: var(--accent-primary) !important;
+  opacity: 0.3;
+}
+
+.bg-blue-500\/20 {
+  background-color: var(--accent-primary) !important;
+  opacity: 0.2;
+}
+
+/* Border accent for selected items */
+.border-white\/30 {
+  border-color: var(--accent-primary) !important;
+  opacity: 0.5;
+}
+
+.border-blue-500,
+.border-blue-600 {
+  border-color: var(--accent-primary) !important;
+}
+
+/* Ring colors for focus states */
+.ring-blue-500,
+.focus\:ring-blue-500:focus {
+  --tw-ring-color: var(--accent-primary) !important;
+}
+
+/* Ensure icons inside accent buttons are white */
+.bg-white\/90 svg,
+.bg-white\/90 .lucide-icon {
+  color: white !important;
+}
+
+/* Selected album button - force white text on accent background */
+button.bg-white\/30,
+.bg-white\/30 {
+  color: white !important;
+}
+
+.bg-white\/30 svg,
+.bg-white\/30 .lucide-icon {
+  color: white !important;
+}
+
+* {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Improve text rendering for better readability */
+body {
+  font-feature-settings: 'kern' 1, 'liga' 1;
+  text-rendering: optimizeLegibility;
+}
+
+/* Toast animation */
+@keyframes slide-in {
+  from {
+    transform: translateX(400px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out;
+}
+
+/* Custom scrollbar styling for dark theme */
+/* Webkit browsers (Chrome, Safari, Edge) */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+/* Filmstrip specific scrollbar - thinner and more subtle */
+.filmstrip-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.filmstrip-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+}
+
+.filmstrip-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.filmstrip-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}

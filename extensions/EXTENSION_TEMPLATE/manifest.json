@@ -1,0 +1,21 @@
+{
+  "id": "com.example.my-extension",
+  "name": "My Extension",
+  "version": "1.0.0",
+  "description": "Description of what your extension does",
+  "author": "Your Name",
+  "entry_point": "my-extension",
+  "min_app_version": "0.1.0",
+  "permissions": [
+    "read_photos"
+  ],
+  "ui_hooks": [
+    {
+      "type": "menu",
+      "location": "tools",
+      "label": "My Extension...",
+      "selection": "multiple"
+    }
+  ],
+  "is_builtin": false
+}

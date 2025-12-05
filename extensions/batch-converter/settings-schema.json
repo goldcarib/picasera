@@ -1,0 +1,38 @@
+{
+  "fields": [
+    {
+      "key": "format",
+      "label": "Output Format",
+      "type": "select",
+      "options": ["jpeg", "png", "webp", "tiff", "bmp"],
+      "default": "jpeg",
+      "required": true,
+      "description": "Image format for converted files"
+    },
+    {
+      "key": "quality",
+      "label": "Quality",
+      "type": "number",
+      "min": 1,
+      "max": 100,
+      "default": 90,
+      "description": "JPEG quality (1-100, higher is better quality)"
+    },
+    {
+      "key": "resize_width",
+      "label": "Resize Width (optional)",
+      "type": "number",
+      "min": 1,
+      "max": 10000,
+      "placeholder": "Leave empty to keep original size",
+      "description": "Width in pixels (height will be calculated to maintain aspect ratio)"
+    },
+    {
+      "key": "output_folder",
+      "label": "Output Folder",
+      "type": "folder",
+      "default": "source",
+      "description": "Where to save converted files (use 'source' for same folder as originals)"
+    }
+  ]
+}

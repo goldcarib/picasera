@@ -1,0 +1,34 @@
+{
+  "id": "com.picasera.photo-collage",
+  "name": "Photo Collage",
+  "version": "1.0.0",
+  "description": "Create printable photo collages with various grid layouts",
+  "author": "Picasera Team",
+  "entry_point": "photo-collage.exe",
+  "min_app_version": "0.1.0",
+  "permissions": [
+    "read_photos",
+    "create_photos"
+  ],
+  "ui_hooks": [
+    {
+      "type": "menu",
+      "location": "tools",
+      "label": "Create Collage...",
+      "selection": "multiple"
+    },
+    {
+      "type": "toolbar",
+      "label": "Collage",
+      "icon": "🖼️",
+      "selection": "multiple"
+    },
+    {
+      "type": "context_menu",
+      "label": "Create Collage from Selected...",
+      "selection": "multiple"
+    }
+  ],
+  "settings_schema": "settings-schema.json",
+  "is_builtin": true
+}

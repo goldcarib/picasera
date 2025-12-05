@@ -1,0 +1,1 @@
+C:\Users\marcs\Documents\kiro\picasero\extensions\batch-converter\target\release\batch-converter.exe: C:\Users\marcs\Documents\kiro\picasero\extensions\batch-converter\src\main.rs C:\Users\marcs\Documents\kiro\picasero\picasera-extension-api\src\lib.rs

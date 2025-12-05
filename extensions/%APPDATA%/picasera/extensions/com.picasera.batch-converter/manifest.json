@@ -1,0 +1,28 @@
+{
+  "id": "com.picasera.batch-converter",
+  "name": "Batch Converter",
+  "version": "1.0.0",
+  "description": "Convert photos to different formats with resize and quality options",
+  "author": "Picasera Team",
+  "entry_point": "batch-converter.exe",
+  "min_app_version": "0.1.0",
+  "permissions": [
+    "read_photos",
+    "create_photos"
+  ],
+  "ui_hooks": [
+    {
+      "type": "menu",
+      "location": "tools",
+      "label": "Batch Convert...",
+      "selection": "multiple"
+    },
+    {
+      "type": "context_menu",
+      "label": "Convert Selected...",
+      "selection": "multiple"
+    }
+  ],
+  "settings_schema": "settings-schema.json",
+  "is_builtin": true
+}

@@ -1,0 +1,1 @@
+C:\Users\marcs\Documents\kiro\picasero\extensions\photo-collage\target\release\photo-collage.exe: C:\Users\marcs\Documents\kiro\picasero\extensions\photo-collage\src\main.rs C:\Users\marcs\Documents\kiro\picasero\picasera-extension-api\src\lib.rs

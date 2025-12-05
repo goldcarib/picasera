@@ -1,0 +1,1 @@
+C:\Users\marcs\Documents\kiro\picasero\extensions\duplicate-finder\target\release\duplicate-finder.exe: C:\Users\marcs\Documents\kiro\picasero\extensions\duplicate-finder\src\main.rs C:\Users\marcs\Documents\kiro\picasero\picasera-extension-api\src\lib.rs

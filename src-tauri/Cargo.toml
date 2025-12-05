@@ -1,0 +1,61 @@
+[package]
+name = "picasera"
+version = "0.1.0"
+description = "A Tauri App"
+authors = ["you"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "picasera_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2.4"
+image = "0.24"
+chrono = "0.4"
+dirs = "6.0"
+uuid = { version = "1.11", features = ["v4"] }
+kamadak-exif = "0.5"
+rayon = "1.10"
+num_cpus = "1.16"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
+futures-util = "0.3"
+imagesize = "0.14.0"
+img_hash = "3.2"
+rawloader = "0.37"
+palette = "0.7"  # For color quantization and analysis
+reverse_geocoder = "4.0"  # Offline reverse geocoding
+lazy_static = "1.4"  # Singleton pattern for geocoder
+rustface = "0.1"  # Face detection library
+rusqlite = { version = "0.31", features = ["bundled"] }  # SQLite database
+r2d2 = "0.8"  # Connection pooling
+r2d2_sqlite = "0.24"  # SQLite connection pool manager
+tract-onnx = "0.21"  # Pure Rust ONNX Runtime for YOLO object detection
+
+# Cloud backup dependencies - Google Drive OAuth2
+oauth2 = "4.4"  # OAuth2 client library
+reqwest = { version = "0.11", features = ["json", "multipart", "stream"] }  # HTTP client for Google Drive API
+keyring = "2.3"  # Secure credential storage (OS keychain)
+url = "2.5"  # URL parsing and manipulation
+urlencoding = "2.1"  # URL encoding for Google Drive API queries
+async-trait = "0.1"  # Async trait support
+sysinfo = "0.30"  # System and process information for resource monitoring
+
+[dev-dependencies]
+quickcheck = "1.0"
+quickcheck_macros = "1.0"
+
