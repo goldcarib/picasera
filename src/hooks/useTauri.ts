@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Photo, Album, ThumbnailProgress, ThumbnailResult, CacheStats, AppSettings, LocationStatistics, FaceDetection, FaceDatabase, FaceDetectionStatus, ObjectDetectionResult, RatingStats, Tag } from '../types';
+import { Photo, ThumbnailProgress, ThumbnailResult, CacheStats, AppSettings, LocationStatistics, ObjectDetectionResult, RatingStats, Tag, SystemFolders, ImageData, ImageSize, Priority, CacheStatistics, PreloadStatus, ImageCacheConfig } from '../types';
 
 /**
  * Custom hook for Tauri command invocations with centralized error handling
@@ -15,13 +15,110 @@ export const useTauri = () => {
   return {
     /**
      * Scans a directory for photos and returns their metadata
+     * @deprecated Use startScan for new event-driven scanning
      */
-    scanDirectory: async (path: string): Promise<Photo[]> => {
+    // REMOVED: scanDirectory has been replaced by startScan for streaming, non-blocking scans
+    // Use startScan + event listeners instead of the old blocking scanDirectory
+    
+    /**
+     * Legacy scan method for special cases that need to wait for completion
+     * Uses scan_directory_with_albums_command but only returns photos
+     * Should be avoided in favor of streaming scan when possible
+     */
+    scanDirectoryLegacy: async (path: string): Promise<Photo[]> => {
       try {
-        const result = await invoke<Photo[]>('scan_directory_command', { path });
+        const result = await invoke<{photos: Photo[], albums: any[]}>('scan_directory_with_albums_command', { path });
+        return result.photos;
+      } catch (error) {
+        return handleError('Legacy scan directory', error);
+      }
+    },
+
+    /**
+     * Starts streaming scan that returns immediately and emits events
+     * Use this instead of scanDirectory for responsive UI
+     */
+    startScan: async (path: string): Promise<void> => {
+      try {
+        await invoke('start_scan_command', { path });
+      } catch (error) {
+        handleError('Start scan', error);
+      }
+    },
+
+    /**
+     * Starts incremental scan that only processes new or modified files
+     * Returns immediately and emits events with change statistics
+     */
+    startIncrementalScan: async (path: string): Promise<void> => {
+      try {
+        await invoke('start_incremental_scan_command', { path });
+      } catch (error) {
+        handleError('Start incremental scan', error);
+      }
+    },
+
+    /**
+     * Cancels the currently running scan operation
+     */
+    cancelScan: async (): Promise<void> => {
+      try {
+        await invoke('cancel_scan_command');
+      } catch (error) {
+        handleError('Cancel scan', error);
+      }
+    },
+
+    /**
+     * Gets the status of the current scan operation
+     */
+    getScanStatus: async (): Promise<boolean> => {
+      try {
+        const result = await invoke<boolean>('get_scan_status');
         return result;
       } catch (error) {
-        return handleError('Scan directory', error);
+        return handleError('Get scan status', error);
+      }
+    },
+
+    /**
+     * Gets paths to common system folders (Documents, Pictures, Desktop, Downloads)
+     * Returns null for folders that don't exist or can't be accessed
+     */
+    getSystemFolders: async (): Promise<SystemFolders> => {
+      try {
+        const result = await invoke<SystemFolders>('get_system_folders_command');
+        return result;
+      } catch (error) {
+        return handleError('Get system folders', error);
+      }
+    },
+
+    /**
+     * Scans multiple directories in parallel and returns combined photo list
+     * Deduplicates photos found in multiple paths
+     * Emits photo-discovered events for progressive loading
+     */
+    scanMultipleDirectories: async (paths: string[]): Promise<Photo[]> => {
+      try {
+        const result = await invoke<Photo[]>('scan_multiple_directories_command', { paths });
+        return result;
+      } catch (error) {
+        return handleError('Scan multiple directories', error);
+      }
+    },
+
+    /**
+     * Scans all accessible drives/volumes on the system
+     * Skips system directories and handles permission errors gracefully
+     * Emits progress events with current drive/directory being scanned
+     */
+    scanAllDrives: async (): Promise<Photo[]> => {
+      try {
+        const result = await invoke<Photo[]>('scan_all_drives_command');
+        return result;
+      } catch (error) {
+        return handleError('Scan all drives', error);
       }
     },
 
@@ -34,6 +131,20 @@ export const useTauri = () => {
         return result;
       } catch (error) {
         return handleError('Index single photo', error);
+      }
+    },
+
+    /**
+     * Extracts EXIF data from a photo on-demand
+     * Returns null if no EXIF data is available
+     */
+    extractExif: async (path: string): Promise<any | null> => {
+      try {
+        const result = await invoke<any | null>('extract_exif_command', { path });
+        return result;
+      } catch (error) {
+        console.warn('EXIF extraction failed for', path, ':', error);
+        return null; // Return null instead of throwing for EXIF failures
       }
     },
 
@@ -241,7 +352,7 @@ export const useTauri = () => {
     },
 
     /**
-     * Clears all data from the SQLite database (photos, albums, faces, objects)
+     * Clears all data from the SQLite database (photos, albums, objects)
      * This is a destructive operation that cannot be undone
      */
     clearIndex: async (): Promise<void> => {
@@ -249,18 +360,6 @@ export const useTauri = () => {
         await invoke('clear_index_command');
       } catch (error) {
         handleError('Clear index', error);
-      }
-    },
-
-    /**
-     * Scans a directory for photos AND creates folder-based albums
-     */
-    scanDirectoryWithAlbums: async (path: string): Promise<{ photos: Photo[], albums: Album[] }> => {
-      try {
-        const result = await invoke<{ photos: Photo[], albums: Album[] }>('scan_directory_with_albums_command', { path });
-        return result;
-      } catch (error) {
-        return handleError('Scan directory with albums', error);
       }
     },
 
@@ -344,6 +443,19 @@ export const useTauri = () => {
         return result;
       } catch (error) {
         return handleError('Get cached thumbnail', error);
+      }
+    },
+
+    /**
+     * Batch check for cached thumbnails (more efficient than individual checks)
+     * Returns a map of photo path -> thumbnail path (or null if no thumbnail)
+     */
+    batchCheckThumbnails: async (photoPaths: string[]): Promise<Record<string, string | null>> => {
+      try {
+        const result = await invoke<Record<string, string | null>>('batch_check_thumbnails_command', { photoPaths });
+        return result;
+      } catch (error) {
+        return handleError('Batch check thumbnails', error);
       }
     },
 
@@ -815,607 +927,39 @@ export const useTauri = () => {
       }
     },
 
-    // Face Detection Commands
+    // REMOVED: Face Detection Commands (unused AI features)
+    // All face detection, tagging, and similarity commands have been removed
+    // to reduce application size and complexity.
 
-    /**
-     * Detects faces in a single photo
-     * @param photoPath Path to the photo
-     * @returns Face detection results with bounding boxes and embeddings
-     */
-    detectFaces: async (photoPath: string): Promise<FaceDetection> => {
-      try {
-        const result = await invoke<FaceDetection>('detect_faces', { photoPath });
-        return result;
-      } catch (error) {
-        return handleError('Detect faces', error);
-      }
-    },
+    // REMOVED: Object Detection Methods (unused AI features)
+    // All object detection commands have been removed to reduce application size.
 
-    /**
-     * Saves the face database to disk
-     */
-    saveFaces: async (): Promise<void> => {
-      try {
-        await invoke('save_faces');
-      } catch (error) {
-        handleError('Save faces', error);
-      }
-    },
+    // REMOVED: Object detection batch commands (unused AI features)
+    // pauseObjectDetectionBatch: async (): Promise<void> => { ... },
+    // resumeObjectDetectionBatch: async (): Promise<void> => { ... },
+    // stopObjectDetectionBatch: async (): Promise<void> => { ... },
 
-    /**
-     * Loads the face database from disk
-     */
-    loadFaces: async (): Promise<FaceDatabase> => {
-      try {
-        const result = await invoke<FaceDatabase>('load_faces');
-        return result;
-      } catch (error) {
-        return handleError('Load faces', error);
-      }
-    },
+    // REMOVED: Object detection and activity methods (unused AI features)
+    // filterPhotosByObjects: async (objectClasses: string[]): Promise<string[]> => { ... },
+    // getObjectClassCounts: async (): Promise<[string, number][]> => { ... },
+    // addManualTag: async (...): Promise<void> => { ... },
+    // removeObjectTag: async (detectionId: string): Promise<void> => { ... },
+    // getSemanticGroups: async (): Promise<string[]> => { ... },
+    // getSemanticGroupClasses: async (groupName: string): Promise<string[]> => { ... },
+    // searchObjectsSemantic: async (query: string): Promise<string[]> => { ... },
+    // suggestActivitiesForPhoto: async (photoPath: string) => { ... },
+    // getActivityTagsForPhoto: async (photoPath: string) => { ... },
+    // addActivityTag: async (...): Promise<void> => { ... },
+    // removeActivityTag: async (...): Promise<void> => { ... },
+    // rejectActivitySuggestion: async (...): Promise<void> => { ... },
+    // getActivityCounts: async (): Promise<[string, number][]> => { ... },
 
-    /**
-     * Starts background face detection for all photos in the library
-     * Emits 'face-detection-progress' events during processing
-     * Emits 'face-detection-complete' event when finished
-     */
-    startFaceDetectionBatch: async (): Promise<void> => {
-      try {
-        await invoke('start_face_detection_batch');
-      } catch (error) {
-        handleError('Start face detection batch', error);
-      }
-    },
-
-    /**
-     * Pauses the background face detection process
-     */
-    pauseFaceDetectionBatch: async (): Promise<void> => {
-      try {
-        await invoke('pause_face_detection_batch');
-      } catch (error) {
-        handleError('Pause face detection batch', error);
-      }
-    },
-
-    /**
-     * Resumes the background face detection process
-     */
-    resumeFaceDetectionBatch: async (): Promise<void> => {
-      try {
-        await invoke('resume_face_detection_batch');
-      } catch (error) {
-        handleError('Resume face detection batch', error);
-      }
-    },
-
-    /**
-     * Stops the background face detection process
-     */
-    stopFaceDetectionBatch: async (): Promise<void> => {
-      try {
-        await invoke('stop_face_detection_batch');
-      } catch (error) {
-        handleError('Stop face detection batch', error);
-      }
-    },
-
-    /**
-     * Gets the current status of the background face detection process
-     * @returns Status object with is_running, is_paused, and last_processed_index
-     */
-    getFaceDetectionStatus: async (): Promise<FaceDetectionStatus> => {
-      try {
-        const result = await invoke<FaceDetectionStatus>('get_face_detection_status');
-        return result;
-      } catch (error) {
-        return handleError('Get face detection status', error);
-      }
-    },
-
-    /**
-     * Gets face detection statistics and performance metrics
-     * @returns Statistics object with face counts and metrics
-     */
-    getFaceDetectionStats: async (): Promise<{
-      total_faces: number;
-      total_people: number;
-      tagged_faces: number;
-      untagged_faces: number;
-      photos_with_faces: number;
-      avg_faces_per_photo: number;
-    }> => {
-      try {
-        const result = await invoke<{
-          total_faces: number;
-          total_people: number;
-          tagged_faces: number;
-          untagged_faces: number;
-          photos_with_faces: number;
-          avg_faces_per_photo: number;
-        }>('get_face_detection_stats');
-        return result;
-      } catch (error) {
-        return handleError('Get face detection stats', error);
-      }
-    },
-
-    // Face Tagging Commands
-
-    /**
-     * Tags a face with a person's name
-     * Creates a new Person record if the person doesn't exist, or associates
-     * the face with an existing person
-     * @param faceId The unique ID of the face to tag
-     * @param personName The name of the person
-     * @returns The Person record (newly created or existing)
-     */
-    tagFace: async (faceId: string, personName: string) => {
-      try {
-        const result = await invoke('tag_face', { faceId, personName });
-        return result;
-      } catch (error) {
-        return handleError('Tag face', error);
-      }
-    },
-
-    /**
-     * Gets all people in the database
-     * @returns List of all Person records, sorted by name
-     */
-    getAllPeople: async () => {
-      try {
-        const result = await invoke('get_all_people');
-        return result;
-      } catch (error) {
-        return handleError('Get all people', error);
-      }
-    },
-
-    /**
-     * Gets all faces tagged with a specific person
-     * @param personId The unique ID of the person
-     * @returns List of faces tagged with this person
-     */
-    getFacesByPerson: async (personId: string) => {
-      try {
-        const result = await invoke('get_faces_by_person', { personId });
-        return result;
-      } catch (error) {
-        return handleError('Get faces by person', error);
-      }
-    },
-
-    /**
-     * Removes a tag from a face
-     * The face detection remains, but the person association is removed
-     * @param faceId The unique ID of the face to untag
-     */
-    removeFaceTag: async (faceId: string): Promise<void> => {
-      try {
-        await invoke('remove_face_tag', { faceId });
-      } catch (error) {
-        handleError('Remove face tag', error);
-      }
-    },
-
-    /**
-     * Deletes a person and all their face associations
-     * Face detections remain, but their person_id is set to None
-     * @param personId The unique ID of the person to delete
-     */
-    deletePerson: async (personId: string): Promise<void> => {
-      try {
-        await invoke('delete_person', { personId });
-      } catch (error) {
-        handleError('Delete person', error);
-      }
-    },
-
-    // Face Similarity Commands
-
-    /**
-     * Finds faces similar to a target face based on embedding similarity
-     * Compares the target face's embedding with all other faces in the database
-     * and returns faces that exceed the similarity threshold, sorted by similarity score
-     * @param faceId The unique ID of the target face
-     * @param threshold Minimum similarity score (0.0 to 1.0) to include in results
-     * @returns List of similar faces with similarity scores, sorted by score (highest first)
-     */
-    getSimilarFaces: async (faceId: string, threshold: number) => {
-      try {
-        const result = await invoke('get_similar_faces', { faceId, threshold });
-        return result;
-      } catch (error) {
-        return handleError('Get similar faces', error);
-      }
-    },
-
-    // Object Detection Methods
-
-    /**
-     * Detects objects in a photo using YOLO
-     * @param photoPath Path to the photo file
-     * @returns Detection results with photo path and list of detected objects
-     */
-    detectObjects: async (photoPath: string): Promise<ObjectDetectionResult> => {
-      try {
-        const result = await invoke<ObjectDetectionResult>('detect_objects', { photoPath });
-        return result;
-      } catch (error) {
-        return handleError('Detect objects', error);
-      }
-    },
-
-    /**
-     * Gets the list of all COCO object classes that can be detected
-     * @returns Array of 80 COCO class names
-     */
-    getObjectClasses: async (): Promise<string[]> => {
-      try {
-        const result = await invoke<string[]>('get_object_classes');
-        return result;
-      } catch (error) {
-        return handleError('Get object classes', error);
-      }
-    },
-
-    /**
-     * Checks if object detection is available (model downloaded)
-     * @returns True if YOLO model is available, false otherwise
-     */
-    isObjectDetectionAvailable: async (): Promise<boolean> => {
-      try {
-        const result = await invoke<boolean>('is_object_detection_available');
-        return result;
-      } catch (error) {
-        console.warn('Object detection availability check failed:', error);
-        return false;
-      }
-    },
-
-    /**
-     * Loads saved detections for a photo
-     * @param photoPath Path to the photo file
-     * @returns Array of saved detections
-     */
-    loadDetections: async (photoPath: string) => {
-      try {
-        const result = await invoke('load_detections', { photoPath });
-        return result;
-      } catch (error) {
-        return handleError('Load detections', error);
-      }
-    },
-
-    /**
-     * Starts batch object detection for all photos
-     * @param photos Array of Photo objects to process
-     */
-    startObjectDetectionBatch: async (photos: Photo[]): Promise<void> => {
-      try {
-        await invoke('start_object_detection_batch', { photos });
-      } catch (error) {
-        handleError('Start object detection batch', error);
-      }
-    },
-
-    /**
-     * Gets the current status of object detection batch processing
-     * @returns Status object with progress information
-     */
-    getObjectDetectionStatus: async () => {
-      try {
-        const result = await invoke('get_object_detection_status');
-        return result;
-      } catch (error) {
-        return handleError('Get object detection status', error);
-      }
-    },
-
-    /**
-     * Pauses the current object detection batch
-     */
-    pauseObjectDetectionBatch: async (): Promise<void> => {
-      try {
-        await invoke('pause_object_detection_batch');
-      } catch (error) {
-        handleError('Pause object detection batch', error);
-      }
-    },
-
-    /**
-     * Resumes a paused object detection batch
-     */
-    resumeObjectDetectionBatch: async (): Promise<void> => {
-      try {
-        await invoke('resume_object_detection_batch');
-      } catch (error) {
-        handleError('Resume object detection batch', error);
-      }
-    },
-
-    /**
-     * Stops the current object detection batch
-     */
-    stopObjectDetectionBatch: async (): Promise<void> => {
-      try {
-        await invoke('stop_object_detection_batch');
-      } catch (error) {
-        handleError('Stop object detection batch', error);
-      }
-    },
-
-    /**
-     * Filters photos by detected objects
-     * @param objectClasses Array of object class names to filter by
-     * @returns Array of photo paths that contain any of the specified objects
-     */
-    filterPhotosByObjects: async (objectClasses: string[]): Promise<string[]> => {
-      try {
-        const result = await invoke<string[]>('filter_photos_by_objects', { objectClasses });
-        return result;
-      } catch (error) {
-        return handleError('Filter photos by objects', error);
-      }
-    },
-
-    /**
-     * Gets count of photos for each object class
-     * @returns Array of [class_name, count] tuples
-     */
-    getObjectClassCounts: async (): Promise<[string, number][]> => {
-      try {
-        const result = await invoke<[string, number][]>('get_object_class_counts');
-        return result;
-      } catch (error) {
-        return handleError('Get object class counts', error);
-      }
-    },
-
-    /**
-     * Adds a manual object tag to a photo
-     * @param photoPath Path to the photo
-     * @param className Object class name
-     * @param x Bounding box x coordinate
-     * @param y Bounding box y coordinate
-     * @param width Bounding box width
-     * @param height Bounding box height
-     * @param confidence Confidence score (0-1)
-     */
-    addManualTag: async (
-      photoPath: string,
-      className: string,
-      x: number,
-      y: number,
-      width: number,
-      height: number,
-      confidence: number
-    ): Promise<void> => {
-      try {
-        await invoke('add_manual_tag', {
-          photoPath,
-          className,
-          x,
-          y,
-          width,
-          height,
-          confidence,
-        });
-      } catch (error) {
-        handleError('Add manual tag', error);
-      }
-    },
-
-    /**
-     * Removes an object tag
-     * @param detectionId ID of the detection to remove
-     */
-    removeObjectTag: async (detectionId: string): Promise<void> => {
-      try {
-        await invoke('remove_object_tag', { detectionId });
-      } catch (error) {
-        handleError('Remove object tag', error);
-      }
-    },
-
-    /**
-     * Gets all semantic groups
-     * @returns Array of group names
-     */
-    getSemanticGroups: async (): Promise<string[]> => {
-      try {
-        const result = await invoke<string[]>('get_semantic_groups');
-        return result;
-      } catch (error) {
-        return handleError('Get semantic groups', error);
-      }
-    },
-
-    /**
-     * Gets all object classes in a semantic group
-     * @param groupName Name of the semantic group
-     * @returns Array of object class names
-     */
-    getSemanticGroupClasses: async (groupName: string): Promise<string[]> => {
-      try {
-        const result = await invoke<string[]>('get_semantic_group_classes', { groupName });
-        return result;
-      } catch (error) {
-        return handleError('Get semantic group classes', error);
-      }
-    },
-
-    /**
-     * Searches for objects using semantic matching
-     * @param query Search query
-     * @returns Array of matching object class names
-     */
-    searchObjectsSemantic: async (query: string): Promise<string[]> => {
-      try {
-        const result = await invoke<string[]>('search_objects_semantic', { query });
-        return result;
-      } catch (error) {
-        return handleError('Search objects semantic', error);
-      }
-    },
-
-    /**
-     * Suggests activities for a photo based on detected objects
-     * @param photoPath Path to the photo
-     * @returns Array of activity suggestions
-     */
-    suggestActivitiesForPhoto: async (photoPath: string) => {
-      try {
-        const result = await invoke('suggest_activities_for_photo', { photoPath });
-        return result;
-      } catch (error) {
-        return handleError('Suggest activities for photo', error);
-      }
-    },
-
-    /**
-     * Gets activity tags for a photo
-     * @param photoPath Path to the photo
-     * @returns Array of activity tags
-     */
-    getActivityTagsForPhoto: async (photoPath: string) => {
-      try {
-        const result = await invoke('get_activity_tags_for_photo', { photoPath });
-        return result;
-      } catch (error) {
-        return handleError('Get activity tags for photo', error);
-      }
-    },
-
-    /**
-     * Adds an activity tag to a photo
-     * @param photoPath Path to the photo
-     * @param activityName Name of the activity
-     * @param isManual Whether this is a manual tag
-     */
-    addActivityTag: async (photoPath: string, activityName: string, isManual: boolean): Promise<void> => {
-      try {
-        await invoke('add_activity_tag', { photoPath, activityName, isManual });
-      } catch (error) {
-        handleError('Add activity tag', error);
-      }
-    },
-
-    /**
-     * Removes an activity tag from a photo
-     * @param photoPath Path to the photo
-     * @param activityName Name of the activity to remove
-     */
-    removeActivityTag: async (photoPath: string, activityName: string): Promise<void> => {
-      try {
-        await invoke('remove_activity_tag', { photoPath, activityName });
-      } catch (error) {
-        handleError('Remove activity tag', error);
-      }
-    },
-
-    /**
-     * Rejects an activity suggestion for a photo
-     * @param photoPath Path to the photo
-     * @param activityName Name of the activity to reject
-     */
-    rejectActivitySuggestion: async (photoPath: string, activityName: string): Promise<void> => {
-      try {
-        await invoke('reject_activity_suggestion', { photoPath, activityName });
-      } catch (error) {
-        handleError('Reject activity suggestion', error);
-      }
-    },
-
-    /**
-     * Gets count of photos for each activity
-     * @returns Array of [activity_name, count] tuples
-     */
-    getActivityCounts: async (): Promise<[string, number][]> => {
-      try {
-        const result = await invoke<[string, number][]>('get_activity_counts');
-        return result;
-      } catch (error) {
-        return handleError('Get activity counts', error);
-      }
-    },
-
-    // Model Download Commands
-
-    /**
-     * Downloads the YOLO model for object detection
-     * @returns Path to the downloaded model file
-     */
-    downloadYoloModelCommand: async (): Promise<string> => {
-      try {
-        const result = await invoke<string>('download_yolo_model_command');
-        return result;
-      } catch (error) {
-        return handleError('Download YOLO model', error);
-      }
-    },
-
-    /**
-     * Downloads the face detection model
-     * @returns Path to the downloaded model file
-     */
-    downloadFaceModelCommand: async (): Promise<string> => {
-      try {
-        const result = await invoke<string>('download_face_model_command');
-        return result;
-      } catch (error) {
-        return handleError('Download face model', error);
-      }
-    },
-
-    /**
-     * Checks the availability status of AI models
-     * @returns Status object with availability and paths for both models
-     */
-    checkModelStatus: async (): Promise<{
-      yolo_available: boolean;
-      face_available: boolean;
-      yolo_path: string | null;
-      face_path: string | null;
-    }> => {
-      try {
-        const result = await invoke<{
-          yolo_available: boolean;
-          face_available: boolean;
-          yolo_path: string | null;
-          face_path: string | null;
-        }>('check_model_status');
-        return result;
-      } catch (error) {
-        return handleError('Check model status', error);
-      }
-    },
-
-    /**
-     * Cleans up partial model downloads on app startup
-     */
-    cleanupPartialModelDownloads: async (): Promise<void> => {
-      try {
-        await invoke('cleanup_partial_model_downloads');
-      } catch (error) {
-        handleError('Cleanup partial model downloads', error);
-      }
-    },
-
-    /**
-     * Verifies model file integrity
-     * @param modelName Name of the model file to verify
-     * @returns True if model is valid, false otherwise
-     */
-    verifyModelIntegrity: async (modelName: string): Promise<boolean> => {
-      try {
-        const result = await invoke<boolean>('verify_model_integrity', { modelName });
-        return result;
-      } catch (error) {
-        return handleError('Verify model integrity', error);
-      }
-    },
+    // REMOVED: Model Download Commands (unused AI features)
+    // downloadYoloModelCommand: async (): Promise<string> => { ... },
+    // downloadFaceModelCommand: async (): Promise<string> => { ... },
+    // checkModelStatus: async (): Promise<{...}> => { ... },
+    // cleanupPartialModelDownloads: async (): Promise<void> => { ... },
+    // verifyModelIntegrity: async (modelName: string): Promise<boolean> => { ... },
 
     // Cloud Backup Commands
 
@@ -1642,6 +1186,201 @@ export const useTauri = () => {
         });
       } catch (error) {
         return handleError('Batch save tags', error);
+      }
+    },
+
+    /**
+     * Start watching a directory for file system changes
+     */
+    startFileWatcher: async (path: string): Promise<void> => {
+      try {
+        await invoke('start_file_watcher_command', { path });
+      } catch (error) {
+        handleError('Start file watcher', error);
+      }
+    },
+
+    /**
+     * Stop the file watcher
+     */
+    stopFileWatcher: async (): Promise<void> => {
+      try {
+        await invoke('stop_file_watcher_command');
+      } catch (error) {
+        handleError('Stop file watcher', error);
+      }
+    },
+
+    /**
+     * Check if file watcher is running
+     */
+    isFileWatcherRunning: async (): Promise<boolean> => {
+      try {
+        return await invoke<boolean>('is_file_watcher_running_command');
+      } catch (error) {
+        return handleError('Check file watcher status', error);
+      }
+    },
+
+    /**
+     * Get the currently watched path
+     */
+    getWatchedPath: async (): Promise<string | null> => {
+      try {
+        return await invoke<string | null>('get_watched_path_command');
+      } catch (error) {
+        return handleError('Get watched path', error);
+      }
+    },
+
+    // Advanced Image Loading Methods
+
+    /**
+     * Initialize the advanced image loading system
+     * @param config Configuration for the image cache
+     */
+    initAdvancedImageLoading: async (): Promise<void> => {
+      try {
+        await invoke('init_advanced_image_loading');
+      } catch (error) {
+        return handleError('Initialize advanced image loading', error);
+      }
+    },
+
+    /**
+     * Load image with progressive loading (thumbnail → preview → full)
+     * @param path Path to the image file
+     * @param priority Loading priority
+     * @returns Array of progressive image data
+     */
+    loadImageProgressive: async (path: string, priority: Priority = 'Normal'): Promise<ImageData[]> => {
+      try {
+        // Convert Priority string to u8 number for Rust command
+        const priorityNumber = priority === 'Immediate' ? 3 : 
+                              priority === 'High' ? 2 : 
+                              priority === 'Normal' ? 1 : 0; // Low
+        const result = await invoke<ImageData[]>('load_image_progressive', { path, priority: priorityNumber });
+        return result;
+      } catch (error) {
+        return handleError('Load image progressive', error);
+      }
+    },
+
+    /**
+     * Load image at specific size
+     * @param path Path to the image file
+     * @param size Desired image size
+     * @returns Image data
+     */
+    loadImageSize: async (path: string, size: ImageSize): Promise<ImageData> => {
+      try {
+        const result = await invoke<ImageData>('load_image_size', { path, size });
+        return result;
+      } catch (error) {
+        return handleError('Load image size', error);
+      }
+    },
+
+    /**
+     * Preload adjacent images for smooth navigation
+     * @param paths Array of image paths to preload
+     * @param currentIndex Current image index
+     * @param range Number of adjacent images to preload (±N)
+     */
+    preloadAdjacentImages: async (paths: string[], currentIndex: number, range: number = 2): Promise<void> => {
+      try {
+        await invoke('preload_adjacent_images', { 
+          photoPaths: paths, 
+          currentIndex, 
+          range 
+        });
+      } catch (error) {
+        return handleError('Preload adjacent images', error);
+      }
+    },
+
+    /**
+     * Cancel all active preload operations
+     * @param paths Optional array of specific paths to cancel (empty array cancels all)
+     */
+    cancelPreloads: async (paths: string[] = []): Promise<void> => {
+      try {
+        await invoke('cancel_preloads', { paths });
+      } catch (error) {
+        return handleError('Cancel preloads', error);
+      }
+    },
+
+    /**
+     * Get advanced cache statistics
+     * @returns Cache statistics including memory usage, hit rates, etc.
+     */
+    getAdvancedCacheStatistics: async (): Promise<CacheStatistics> => {
+      try {
+        const result = await invoke<CacheStatistics>('get_advanced_cache_statistics');
+        return result;
+      } catch (error) {
+        return handleError('Get advanced cache statistics', error);
+      }
+    },
+
+    /**
+     * Get preload status
+     * @returns Current preload queue status
+     */
+    getPreloadStatus: async (): Promise<PreloadStatus> => {
+      try {
+        const result = await invoke<PreloadStatus>('get_preload_status');
+        return result;
+      } catch (error) {
+        return handleError('Get preload status', error);
+      }
+    },
+
+    /**
+     * Clear advanced image cache
+     */
+    clearAdvancedCache: async (): Promise<void> => {
+      try {
+        await invoke('clear_advanced_cache');
+      } catch (error) {
+        return handleError('Clear advanced cache', error);
+      }
+    },
+
+    /**
+     * Update advanced cache configuration
+     * @param config New cache configuration
+     */
+    updateAdvancedCacheConfig: async (config: ImageCacheConfig): Promise<void> => {
+      try {
+        await invoke('update_advanced_cache_config', { config });
+      } catch (error) {
+        return handleError('Update advanced cache config', error);
+      }
+    },
+
+    /**
+     * Check if advanced image loading is available
+     * @returns True if the system is initialized and available
+     */
+    isAdvancedImageLoadingAvailable: async (): Promise<boolean> => {
+      // DISABLED: Advanced image loading system permanently disabled due to memory issues
+      // The system was consuming 1.6GB+ memory and causing app freezes
+      // Always return false to prevent any usage
+      return false;
+    },
+
+    /**
+     * Get default advanced image loading configuration
+     * @returns Default configuration values
+     */
+    getDefaultAdvancedImageConfig: async (): Promise<ImageCacheConfig> => {
+      try {
+        const result = await invoke<ImageCacheConfig>('get_default_advanced_image_config');
+        return result;
+      } catch (error) {
+        return handleError('Get default advanced image config', error);
       }
     },
   };

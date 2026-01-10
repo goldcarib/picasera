@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Picasera",
-  "version": "0.2.0",
-  "identifier": "com.picasera.app",
+  "version": "0.3.1",
+  "identifier": "com.picasera.picasera",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -17,7 +17,19 @@
         "width": 1200,
         "height": 800,
         "minWidth": 1000,
-        "minHeight": 700
+        "minHeight": 700,
+        "resizable": true,
+        "transparent": false,
+        "decorations": true,
+        "alwaysOnTop": false,
+        "contentProtected": false,
+        "skipTaskbar": false,
+        "theme": "Dark",
+        "titleBarStyle": "Visible",
+        "hiddenTitle": false,
+        "acceptFirstMouse": false,
+        "tabbingIdentifier": null,
+        "additionalBrowserArgs": "--enable-features=VaapiVideoDecoder,VaapiVideoEncoder --disable-features=UseChromeOSDirectVideoDecoder"
       }
     ],
     "security": {
@@ -104,10 +116,5 @@
         "mimeType": "image/x-raw"
       }
     ]
-  },
-  "plugins": {
-    "fs": {
-      "scope": ["$APPDATA/**", "$RESOURCE/**", "$HOME/**", "**"]
-    }
   }
 }

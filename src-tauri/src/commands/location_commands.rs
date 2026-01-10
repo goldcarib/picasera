@@ -277,6 +277,8 @@ mod tests {
                 country: Some("US".to_string()),
                 country_name: Some("United States".to_string()),
                 aspect_ratio: 1.0,
+                rating: 0,
+                tags: None,
             },
             Photo {
                 path: "photo2.jpg".to_string(),
@@ -293,6 +295,8 @@ mod tests {
                 country: Some("US".to_string()),
                 country_name: Some("United States".to_string()),
                 aspect_ratio: 1.0,
+                rating: 0,
+                tags: None,
             },
             Photo {
                 path: "photo3.jpg".to_string(),
@@ -309,6 +313,8 @@ mod tests {
                 country: Some("FR".to_string()),
                 country_name: Some("France".to_string()),
                 aspect_ratio: 1.0,
+                rating: 0,
+                tags: None,
             },
             Photo {
                 path: "photo4.jpg".to_string(),
@@ -325,6 +331,8 @@ mod tests {
                 country: None,
                 country_name: None,
                 aspect_ratio: 1.0,
+                rating: 0,
+                tags: None,
             },
         ];
 
@@ -362,6 +370,8 @@ mod tests {
                 country: None,
                 country_name: None,
                 aspect_ratio: 1.0,
+                rating: 0,
+                tags: None,
             },
             Photo {
                 path: "photo2.jpg".to_string(),
@@ -378,6 +388,8 @@ mod tests {
                 country: None,
                 country_name: None,
                 aspect_ratio: 1.0,
+                rating: 0,
+                tags: None,
             },
         ];
 
@@ -444,6 +456,8 @@ mod tests {
                 country: None,
                 country_name: None,
                 aspect_ratio: 1.0,
+                rating: 0,
+                tags: None,
             })
             .collect();
 

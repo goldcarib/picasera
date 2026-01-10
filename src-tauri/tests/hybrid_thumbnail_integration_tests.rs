@@ -96,7 +96,7 @@ fn test_first_30_thumbnails_generated_during_scan() {
     let start = Instant::now();
     let mut generated_count = 0;
     
-    for (i, photo_path) in photos.iter().enumerate() {
+    for (i, _photo_path) in photos.iter().enumerate() {
         if i < 30 {
             // Simulate thumbnail generation for first 30
             // In real implementation, this would call get_or_generate_thumbnail
@@ -146,7 +146,7 @@ fn test_app_opens_immediately_with_first_30() {
     let scan_start = Instant::now();
     
     // Generate first 30
-    for i in 0..30 {
+    for _i in 0..30 {
         thread::sleep(Duration::from_millis(5)); // Simulate generation
     }
     
@@ -238,7 +238,7 @@ fn test_background_service_processes_remaining() {
     println!("Main thread performed {} UI operations while background processed", ui_operations);
     
     // Wait for background to complete
-    let bg_duration = bg_handle.join().expect("Background thread should complete");
+    let _bg_duration = bg_handle.join().expect("Background thread should complete");
     
     // Verify all photos were processed
     let final_count = *completed.lock().unwrap();
@@ -278,7 +278,7 @@ fn test_chunked_processing_with_pauses() {
         let chunk_start = Instant::now();
         
         // Process chunk
-        for (i, _photo) in chunk.iter().enumerate() {
+        for (_i, _photo) in chunk.iter().enumerate() {
             thread::sleep(Duration::from_millis(5)); // Simulate generation
         }
         
@@ -431,7 +431,7 @@ fn test_display_order_prioritization() {
     println!("\nProcessing {} remaining photos in display order", remaining.len());
     
     // Simulate processing
-    for (i, photo) in remaining.iter().take(5).enumerate() {
+    for (_i, photo) in remaining.iter().take(5).enumerate() {
         let filename = Path::new(photo).file_name().unwrap().to_str().unwrap();
         println!("  Processing: {}", filename);
         thread::sleep(Duration::from_millis(5));
@@ -463,7 +463,7 @@ fn test_resume_capability() {
     
     // Simulate app restart: detect missing thumbnails
     let mut missing = Vec::new();
-    for (i, photo) in photos.iter().enumerate() {
+    for (_i, photo) in photos.iter().enumerate() {
         if !generated.contains(photo) {
             missing.push(photo.clone());
         }
@@ -488,7 +488,7 @@ fn test_resume_capability() {
     println!("Resuming: processing {} missing thumbnails", missing.len());
     
     let start = Instant::now();
-    for (i, photo) in missing.iter().enumerate() {
+    for (i, _photo) in missing.iter().enumerate() {
         thread::sleep(Duration::from_millis(5)); // Simulate generation
         if (i + 1) % 5 == 0 {
             println!("  Processed {}/{} missing thumbnails", i + 1, missing.len());

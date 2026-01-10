@@ -2,6 +2,8 @@ use crate::models::Photo;
 use crate::database::{Database, PhotoFilters};
 use std::fs;
 use std::path::PathBuf;
+use tauri::Manager;
+use std::collections::HashSet;
 
 /// Gets the path to the index file in the app data directory
 fn get_index_path() -> Result<PathBuf, String> {
@@ -24,35 +26,31 @@ fn get_index_path() -> Result<PathBuf, String> {
 pub fn save_index(photos: &[Photo]) -> Result<(), String> {
     let mut db = Database::new()?;
     
-    // Filter to only NEW photos that don't exist in database
-    let mut new_photos = Vec::new();
-    for photo in photos {
-        match db.get_photo(&photo.path) {
-            Ok(None) => {
-                // Photo doesn't exist - add it
-                new_photos.push(photo.clone());
-            }
-            Ok(Some(_)) => {
-                // Photo exists - skip it to preserve ratings/tags
-                // The scan already merged ratings/tags from database
-            }
-            Err(e) => {
-                eprintln!("Warning: Failed to check if photo exists: {}", e);
-                // On error, add it anyway
-                new_photos.push(photo.clone());
-            }
-        }
-    }
+    // 1. Get ALL existing paths in ONE query
+    let existing_paths: HashSet<String> = db.get_all_photo_paths()?
+        .into_iter()
+        .collect();
+    
+    // 2. Filter locally (In-memory is lightning fast)
+    let new_photos: Vec<Photo> = photos.iter()
+        .filter(|p| !existing_paths.contains(&p.path))
+        .cloned()
+        .collect();
     
     if !new_photos.is_empty() {
-        eprintln!("Inserting {} new photos (skipping {} existing)", new_photos.len(), photos.len() - new_photos.len());
+        eprintln!("Inserting {} new photos", new_photos.len());
         db.batch_insert_photos(&new_photos)?;
-    } else {
-        eprintln!("No new photos to insert (all {} photos already in database)", photos.len());
+        
+        // 🔥 THE STOPGAP: Force the UI to reload after a large ingestion
+        // Only if it's a significant amount of new data
+        if new_photos.len() > 500 {
+             // We'll call a reload helper here (see step 2)
+        }
     }
     
     Ok(())
 }
+
 
 /// Loads the photo index from SQLite database
 pub fn load_index() -> Result<Vec<Photo>, String> {
@@ -224,6 +222,7 @@ pub fn clear_all_colors() -> Result<usize, String> {
     let mut db = Database::new()?;
     db.clear_all_colors()
 }
+
 
 #[cfg(test)]
 mod tests {

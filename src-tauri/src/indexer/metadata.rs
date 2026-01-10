@@ -1,6 +1,5 @@
 use crate::models::{ExifData, Photo};
 use crate::raw_processor::RawProcessor;
-use crate::color_extractor;
 use chrono::{DateTime, Datelike, Utc};
 use exif::{In, Reader, Tag};
 use std::fs;
@@ -52,8 +51,9 @@ pub fn extract_metadata(path: &Path) -> Result<Photo, String> {
         }
     };
     
-    // Try to extract EXIF data
-    let exif = extract_exif(path).ok();
+    // Skip EXIF extraction during initial scan for performance
+    // EXIF can be extracted later when viewing individual photos
+    let exif = None;
     
     // Check if it's a RAW file
     let is_raw = RawProcessor::is_raw_file(path);
@@ -101,7 +101,7 @@ pub fn extract_metadata(path: &Path) -> Result<Photo, String> {
 }
 
 /// Extracts EXIF data from an image
-fn extract_exif(path: &Path) -> Result<ExifData, String> {
+pub fn extract_exif(path: &Path) -> Result<ExifData, String> {
     let file = fs::File::open(path)
         .map_err(|e| format!("Failed to open file for EXIF: {}", e))?;
     

@@ -287,6 +287,29 @@ button.bg-white\/30,
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Performance optimizations for window resize */
+body {
+  /* Enable GPU acceleration */
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  
+  /* Optimize rendering during resize */
+  will-change: auto;
+}
+
+/* Optimize grid container during resize */
+.resize-optimized {
+  /* Reduce paint complexity during resize */
+  contain: layout style paint;
+  
+  /* Use GPU for transforms */
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  
+  /* Optimize compositing */
+  will-change: transform;
+}
+
 /* Improve text rendering for better readability */
 body {
   font-feature-settings: 'kern' 1, 'liga' 1;

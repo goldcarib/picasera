@@ -58,9 +58,10 @@ pub fn add_photo_to_album_command(album_id: String, photo_path: String) -> Resul
     eprintln!("🦀 add_photo_to_album_command called: album_id={}, photo_path={}", album_id, photo_path);
     
     let db = crate::database::Database::new()?;
+    let conn = db.connection()?;
     
     // Check if the association already exists
-    let existing = db.conn.query_row(
+    let existing = conn.query_row(
         "SELECT COUNT(*) FROM album_photos WHERE album_id = ?1 AND photo_path = ?2",
         rusqlite::params![album_id, photo_path],
         |row| row.get::<_, i64>(0)
@@ -72,7 +73,7 @@ pub fn add_photo_to_album_command(album_id: String, photo_path: String) -> Resul
     }
     
     // Verify album exists
-    let album_exists = db.conn.query_row(
+    let album_exists = conn.query_row(
         "SELECT COUNT(*) FROM albums WHERE id = ?1",
         rusqlite::params![album_id],
         |row| row.get::<_, i64>(0)
@@ -85,7 +86,7 @@ pub fn add_photo_to_album_command(album_id: String, photo_path: String) -> Resul
     
     // Add the photo to the album
     let now = chrono::Utc::now().timestamp();
-    db.conn.execute(
+    conn.execute(
         "INSERT INTO album_photos (album_id, photo_path, added_at) VALUES (?1, ?2, ?3)",
         rusqlite::params![album_id, photo_path, now],
     ).map_err(|e| format!("Failed to add photo to album: {}", e))?;
@@ -101,9 +102,10 @@ pub fn remove_photo_from_album_command(album_id: String, photo_path: String) -> 
     eprintln!("🦀 remove_photo_from_album_command called: album_id={}, photo_path={}", album_id, photo_path);
     
     let db = crate::database::Database::new()?;
+    let conn = db.connection()?;
     
     // Remove the photo from the album
-    let rows_affected = db.conn.execute(
+    let rows_affected = conn.execute(
         "DELETE FROM album_photos WHERE album_id = ?1 AND photo_path = ?2",
         rusqlite::params![album_id, photo_path],
     ).map_err(|e| format!("Failed to remove photo from album: {}", e))?;
@@ -133,10 +135,11 @@ pub fn rename_album_command(album_id: String, new_name: String) -> Result<(), St
     }
     
     let db = crate::database::Database::new()?;
+    let conn = db.connection()?;
     let now = chrono::Utc::now().timestamp();
     
     // Update the album name
-    let rows_affected = db.conn.execute(
+    let rows_affected = conn.execute(
         "UPDATE albums SET name = ?1, updated_at = ?2 WHERE id = ?3",
         rusqlite::params![trimmed_name, now, album_id],
     ).map_err(|e| format!("Failed to rename album: {}", e))?;
@@ -155,15 +158,16 @@ pub fn delete_album_command(album_id: String) -> Result<(), String> {
     eprintln!("🦀 delete_album_command called: album_id={}", album_id);
     
     let db = crate::database::Database::new()?;
+    let conn = db.connection()?;
     
     // Delete album photos first (foreign key constraint)
-    db.conn.execute(
+    conn.execute(
         "DELETE FROM album_photos WHERE album_id = ?1",
         rusqlite::params![album_id],
     ).map_err(|e| format!("Failed to delete album photos: {}", e))?;
     
     // Delete the album
-    let rows_affected = db.conn.execute(
+    let rows_affected = conn.execute(
         "DELETE FROM albums WHERE id = ?1",
         rusqlite::params![album_id],
     ).map_err(|e| format!("Failed to delete album: {}", e))?;

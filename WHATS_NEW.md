@@ -11,17 +11,6 @@ Access your extensions directly from the fullscreen photo viewer! Look for the P
 3. Select an extension action
 4. Watch the magic happen!
 
-### Hierarchical Album Tree
-Albums now display in a proper tree structure showing folder relationships!
-
-**Features**:
-- 📁 Parent-child relationships visible
-- ▶️ Expand/collapse with chevron icons
-- 📊 Indentation shows nesting level
-- 🔄 Real-time updates (no restart needed)
-- 🔤 Alphabetically sorted at each level
-
----
 
 ## 🎨 Visual Improvements
 
@@ -59,20 +48,6 @@ Albums now display in a proper tree structure showing folder relationships!
 3. Choose extension action
 4. Extension processes current photo
 
-### Album Hierarchy
-
-**Viewing**:
-- Root albums at top level
-- Child albums indented underneath
-- Chevron (▶️) shows albums with children
-- Click chevron to expand/collapse
-
-**After Scanning**:
-- Albums appear immediately
-- Hierarchy matches folder structure
-- No app restart needed
-
----
 
 ## 💡 Tips & Tricks
 
@@ -82,13 +57,6 @@ Albums now display in a proper tree structure showing folder relationships!
 - **Read error messages**: They tell you exactly what went wrong
 - **Menu stays open on error**: So you can try again
 
-### Album Hierarchy
-- **Expand all parents**: Click each chevron to see full tree
-- **Drag still works**: Drag photos onto any album
-- **Context menu works**: Right-click for rename/delete
-- **Alphabetical order**: Albums sorted by name automatically
-
----
 
 ## 🐛 Known Limitations
 
@@ -97,14 +65,6 @@ Albums now display in a proper tree structure showing folder relationships!
 - No progress bar for individual photos
 - No cancellation once started
 - Manual retry on errors
-
-### Album Hierarchy
-- May slow with 500+ albums
-- No drag-to-reorganize hierarchy
-- No bulk expand/collapse all
-- No keyboard navigation yet
-
----
 
 ## 🔍 Troubleshooting
 
@@ -116,13 +76,9 @@ Albums now display in a proper tree structure showing folder relationships!
 **Cause**: Wrong hook type in manifest
 **Fix**: Ensure manifest has `"type": "toolbar"`
 
-### Albums Still Flat
-**Cause**: Re-scan needed
-**Fix**: Change folder to regenerate albums
-
 ### Albums Not Updating
 **Cause**: Scan didn't complete
-**Fix**: Wait for scan to finish, check console
+**Fix**: Wait for scan to finish
 
 ---
 
@@ -133,19 +89,6 @@ Albums now display in a proper tree structure showing folder relationships!
 Idle:       🧩 (gray, clickable)
 Open:       🧩 (white, menu visible)
 Processing: ⏳ (spinning, disabled)
-```
-
-### Album Tree Example
-```
-📁 All Photos
-📁 Vacation 2024          ▼
-  📁 Beach                  
-  📁 Mountains              
-📁 Work Photos            ▶
-📁 Family                 ▼
-  📁 Birthdays              
-  📁 Holidays             ▼
-    📁 Christmas 2024
 ```
 
 ### Toast Notifications
@@ -199,6 +142,6 @@ Processing: ⏳ (spinning, disabled)
 
 ---
 
-**Version**: 1.0
-**Date**: 2024
+**Version**: 0.3.1
+**Date**: 2026
 **Status**: Ready for Testing ✅

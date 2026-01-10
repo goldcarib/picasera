@@ -4,6 +4,8 @@ import { Photo, Album, ViewMode, AppSettings, Tag } from '../types';
 interface AppStore {
   // Photo data
   photos: Photo[];
+  isInitialScanComplete: boolean;
+  setInitialScanComplete: (val: boolean) => void;
   selectedPhoto: Photo | null;
   
   // Albums
@@ -100,6 +102,8 @@ interface AppStore {
 export const useAppStore = create<AppStore>((set) => ({
   // Initial state
   photos: [],
+  isInitialScanComplete: false,
+  setInitialScanComplete: (val) => set({ isInitialScanComplete: val }),
   selectedPhoto: null,
   albums: [],
   selectedAlbum: null,

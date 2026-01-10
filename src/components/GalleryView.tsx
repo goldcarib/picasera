@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { useAppStore } from '../stores';
 import { Image as ImageIcon, FolderOpen, ChevronLeft, ChevronRight, Settings as SettingsIcon, X, Grid3x3, LayoutGrid, Folder, Plus, CheckSquare } from 'lucide-react';
 import { GalleryGrid } from './gallery/GalleryGrid';
@@ -20,11 +21,21 @@ import { RatingFilter } from './rating/RatingFilter';
 import { FilterChips } from './filters/FilterChips';
 import { FilterPresets, useFilterPresets } from './filters/FilterPresets';
 import { useFilteredPhotos, useTauri } from '../hooks';
+// import { useImageCache, useImagePreloader } from '../hooks'; // Unused - advanced image loading disabled
+import { useDevPerformance, useDevAsyncPerformance } from '../hooks/useDevPerformance';
+import { getDevModeConfig } from '../config/devMode';
 import { ThumbnailProgress, ScanProgress, PhotoDiscovered, Photo, Album } from '../types';
 import { ThumbnailProgressBar } from './ThumbnailProgressBar';
 import { Settings } from './Settings';
 import { AIToggleButtons } from './AIToggleButtons';
 import { ExtensionToolbarButton } from './extensions/ExtensionToolbarButton';
+// import { MemoryMonitor } from './MemoryMonitor';
+// import { ScrollPerformanceMonitor } from './ScrollPerformanceMonitor';
+// import { RenderPerformanceMonitor } from './RenderPerformanceMonitor';
+// import { ViewerPerformanceMonitor } from './ViewerPerformanceMonitor';
+// import { useLightweightPerformance, useMemoryTracking } from '../hooks/useLightweightPerformance';
+// import { SimplePerfMonitor } from './SimplePerfMonitor';
+// import { AdvancedImageLoadingMonitor } from './AdvancedImageLoadingMonitor'; // Unused - advanced image loading disabled
 
 export const GalleryView: React.FC = () => {
   const { photos, loading, yearFilter, monthFilter, colorFilter, colorThreshold, countryFilter, personFilter, activityFilter, aspectRatioFilter, ratingFilter, settings, setFilters, setColorFilter, setCountryFilter, setPersonFilter, setActivityFilter, setAspectRatioFilter, setRatingFilter, addTag, setPhotos, addPhoto, setLoading, setError, setSearchQuery, selectedPhotoPaths, multiSelectMode, togglePhotoSelection, clearSelection, selectAllPhotos, setMultiSelectMode, updateSettings, colorExtractionStatus, setColorExtractionStatus } = useAppStore();
@@ -42,39 +53,30 @@ export const GalleryView: React.FC = () => {
   const [showDateFilter, setShowDateFilter] = useState(false);
   const [showThumbnailToast, setShowThumbnailToast] = useState(false);
   const [showColorExtractionToast, setShowColorExtractionToast] = useState(false);
+  const [albumToast, setAlbumToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [facesByPhoto, setFacesByPhoto] = useState<Map<string, string[]>>(new Map());
   const [activitiesByPhoto, setActivitiesByPhoto] = useState<Map<string, string[]>>(new Map());
   const thumbnailToastShown = useRef(false); // Track if toast was shown this session
   const colorExtractionToastShown = useRef(false); // Track if color extraction toast was shown
-  const { scanDirectoryWithAlbums, saveIndex, getAlbums, createAlbum, addPhotoToAlbum, removePhotoFromAlbum, renameAlbum, deleteAlbum, deletePhoto, showInFolder, printPhoto, sharePhoto, startThumbnailService, loadFaces, getActivityTagsForPhoto, savePhotoTags, getPhotoTags, batchSaveTags } = useTauri();
+  const { scanDirectoryLegacy, startScan, cancelScan, saveIndex, getAlbums, createAlbum, addPhotoToAlbum, removePhotoFromAlbum, renameAlbum, deleteAlbum, deletePhoto, showInFolder, printPhoto, sharePhoto, startThumbnailService, savePhotoTags, getPhotoTags, batchSaveTags, startFileWatcher, indexSinglePhoto } = useTauri();
   const accumulatedPhotos = useRef<Photo[]>([]);
   const thumbnailServiceStarted = useRef(false);
   
+  // DEVELOPMENT MODE STABILITY: Advanced image loading disabled to prevent memory issues
+  // The advanced system was consuming 1.6GB+ memory and causing freezes
+  
+  // DEVELOPMENT MODE STABILITY: Use new performance monitoring system
+  const devConfig = getDevModeConfig();
+  const { startRender, endRender, logSummary, isPerformant } = useDevPerformance('GalleryView', {
+    enableLogging: devConfig.enablePerformanceMonitoring,
+    logThreshold: 16, // Log renders slower than 16ms (60fps)
+    sampleRate: devConfig.enableVerboseLogging ? 1 : 5, // Sample every render in verbose mode
+  });
+  
+  const { startOperation, endOperation } = useDevAsyncPerformance('GalleryView-Operations');
+  
   // Define helper functions BEFORE useEffects to avoid initialization errors
-  const loadFacesData = async () => {
-    try {
-      const faceDb = await loadFaces();
-      
-      // Create a map of photo path -> array of person IDs
-      const photoToPersonIds = new Map<string, string[]>();
-      
-      faceDb.faces.forEach(face => {
-        if (face.person_id) {
-          const existing = photoToPersonIds.get(face.photo_path) || [];
-          if (!existing.includes(face.person_id)) {
-            existing.push(face.person_id);
-            photoToPersonIds.set(face.photo_path, existing);
-          }
-        }
-      });
-      
-      setFacesByPhoto(photoToPersonIds);
-    } catch (error) {
-      console.error('Failed to load faces:', error);
-      // If no faces exist yet, that's okay
-      setFacesByPhoto(new Map());
-    }
-  };
+  // REMOVED: loadFacesData function (face detection feature removed)
 
   const loadAlbums = async () => {
     try {
@@ -86,17 +88,20 @@ export const GalleryView: React.FC = () => {
   };
   
   // Start background thumbnail service when photos are loaded (only once per session)
+  // TEMPORARILY DISABLED: Background service competes with viewer for disk I/O
+  // TODO: Re-enable with proper throttling and priority management
   useEffect(() => {
     const startServiceIfNeeded = async () => {
       if (photos.length > 30 && !thumbnailServiceStarted.current) {
         thumbnailServiceStarted.current = true;
         
-        // Check if we actually need to generate thumbnails
-        // The service will skip photos that already have thumbnails, but we can avoid
-        // starting it at all if all thumbnails exist
+        // DISABLED: Background thumbnail generation causes 3+ second delays in viewer
+        // Thumbnails will be generated on-demand instead
+        console.log(`Background thumbnail service disabled - thumbnails generated on-demand`);
+        
+        /* ORIGINAL CODE - RE-ENABLE AFTER FIXING DISK I/O CONTENTION
         const photoPaths = photos.map(p => p.path);
         
-        // Start thumbnail service for all photos (it will skip existing thumbnails)
         if (photoPaths.length > 0) {
           console.log(`Starting background thumbnail service for ${photoPaths.length} photos (will skip existing thumbnails)...`);
           
@@ -104,9 +109,10 @@ export const GalleryView: React.FC = () => {
             await startThumbnailService(photoPaths);
           } catch (error) {
             console.error('Failed to start thumbnail service:', error);
-            thumbnailServiceStarted.current = false; // Allow retry on error
+            thumbnailServiceStarted.current = false;
           }
         }
+        */
       }
     };
     
@@ -209,17 +215,38 @@ export const GalleryView: React.FC = () => {
     };
   }, [setColorExtractionStatus]);
   
-  // Load albums and extensions on mount
+  // Load albums, faces, and extensions in parallel on mount
   useEffect(() => {
-    loadAlbums();
-    loadFacesData();
-    
-    // Load extensions for toolbar
-    const loadExtensions = async () => {
-      const { useExtensionStore } = await import('../stores/extensionStore');
-      await useExtensionStore.getState().loadExtensions();
+    const initializeGallery = async () => {
+      console.log('🚀 [INIT] Starting gallery initialization...');
+      
+      // Load all data in parallel for faster startup
+      await Promise.all([
+        loadAlbums(),
+        // REMOVED: loadFacesData() call (face detection feature removed)
+        (async () => {
+          const { useExtensionStore } = await import('../stores/extensionStore');
+          await useExtensionStore.getState().loadExtensions();
+        })(),
+        // DEVELOPMENT MODE STABILITY: Initialize memory manager for better resource tracking
+        (async () => {
+          if (import.meta.env.DEV) {
+            const { memoryManager } = await import('../utils/memoryManager');
+            memoryManager.startMonitoring();
+            console.log('🧠 [DEV] Memory monitoring started for development stability');
+          }
+        })()
+      ]);
+      
+      console.log('✅ [INIT] Gallery initialization completed');
+
+      // Add this to see if the browser can even reach "Idle"
+      window.requestIdleCallback(() => {
+        console.log('🧘 [PERF] Browser is finally idle and responsive');
+      }, { timeout: 2000 });
     };
-    loadExtensions();
+    
+    initializeGallery();
   }, []);
   
   // Listen for files opened via "Open With" functionality
@@ -247,17 +274,16 @@ export const GalleryView: React.FC = () => {
           setLoading(true);
           setError(null);
           
-          // Scan the parent directory
+          // Scan the parent directory (NO album creation)
+          // NOTE: Using legacy scan here because we need to wait for completion
+          // before proceeding to find the specific photo. This is a special case.
           console.log('Scanning parent directory:', parentDir);
-          await scanDirectoryWithAlbums(parentDir);
+          await scanDirectoryLegacy(parentDir);
           
           // Load ALL photos from database (to include any existing photos)
           const { invoke } = await import('@tauri-apps/api/core');
           const allPhotos = await invoke<Photo[]>('load_index_command');
           setPhotos(allPhotos);
-          
-          // Load albums
-          await loadAlbums();
           
           setLoading(false);
           
@@ -283,7 +309,7 @@ export const GalleryView: React.FC = () => {
     return () => {
       if (unlisten) unlisten();
     };
-  }, [scanDirectoryWithAlbums, loadAlbums, setPhotos, setLoading, setError]);
+  }, [scanDirectoryLegacy, setPhotos, setLoading, setError]);
 
   // Load activities when activity filter is active
   useEffect(() => {
@@ -291,24 +317,90 @@ export const GalleryView: React.FC = () => {
       const loadActivities = async () => {
         const activitiesMap = new Map<string, string[]>();
         
-        // Load activities for all photos (batch operation would be better, but this works for now)
-        for (const photo of photos) {
-          try {
-            const tags = await getActivityTagsForPhoto(photo.path);
-            if (tags && Array.isArray(tags)) {
-              activitiesMap.set(photo.path, tags.map((tag: any) => tag.activity_name));
-            }
-          } catch (error) {
-            // Silently fail for individual photos
-          }
-        }
-        
-        setActivitiesByPhoto(activitiesMap);
+        // REMOVED: Activity loading (unused AI feature)
+        // Activity tags were part of the object detection system which has been removed
+        setActivitiesByPhoto(new Map());
       };
       
       loadActivities();
     }
-  }, [activityFilter, photos, getActivityTagsForPhoto]);
+  }, [activityFilter, photos]);
+
+  // File system watcher - detect changes to photo folder
+  useEffect(() => {
+    if (photos.length === 0) return;  // Don't start watcher if no photos loaded
+    
+    let unlisten: (() => void) | undefined;
+    
+    const setupFileWatcher = async () => {
+      try {
+        // Get the directory from the first photo
+        const firstPhotoPath = photos[0].path;
+        const pathSeparator = firstPhotoPath.includes('\\') ? '\\' : '/';
+        const lastSeparatorIndex = firstPhotoPath.lastIndexOf(pathSeparator);
+        const photoDirectory = firstPhotoPath.substring(0, lastSeparatorIndex);
+        
+        // Start watching the directory
+        await startFileWatcher(photoDirectory);
+        console.log('📁 File watcher started for:', photoDirectory);
+        
+        // Listen for file system changes
+        unlisten = await listen('fs-change', async (event: any) => {
+          const { type, paths } = event.payload;
+          console.log(`📁 File system change detected: ${type}`, paths);
+          
+          if (type === 'create') {
+            // New photo(s) added
+            for (const path of paths) {
+              try {
+                const newPhoto = await indexSinglePhoto(path);
+                addPhoto(newPhoto);
+                console.log('✅ Added new photo:', path);
+              } catch (error) {
+                console.error('Failed to index new photo:', error);
+              }
+            }
+            
+            if (paths.length > 0) {
+              setAlbumToast({ message: `${paths.length} new ${paths.length === 1 ? 'photo' : 'photos'} added`, type: 'success' });
+              setTimeout(() => setAlbumToast(null), 2500);
+            }
+          } else if (type === 'remove') {
+            // Photo(s) deleted
+            const updatedPhotos = photos.filter(p => !paths.includes(p.path));
+            setPhotos(updatedPhotos);
+            await saveIndex(updatedPhotos);
+            console.log('✅ Removed deleted photos:', paths);
+            
+            if (paths.length > 0) {
+              setAlbumToast({ message: `${paths.length} ${paths.length === 1 ? 'photo' : 'photos'} removed`, type: 'info' });
+              setTimeout(() => setAlbumToast(null), 2500);
+            }
+          } else if (type === 'modify') {
+            // Photo(s) modified - re-index
+            for (const path of paths) {
+              try {
+                const updatedPhoto = await indexSinglePhoto(path);
+                const updatedPhotos = photos.map(p => p.path === path ? updatedPhoto : p);
+                setPhotos(updatedPhotos);
+                console.log('✅ Updated modified photo:', path);
+              } catch (error) {
+                console.error('Failed to re-index modified photo:', error);
+              }
+            }
+          }
+        });
+      } catch (error) {
+        console.error('Failed to setup file watcher:', error);
+      }
+    };
+    
+    setupFileWatcher();
+    
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [photos.length > 0]);  // Only run when photos are first loaded
 
   // Get filtered photos (by date, color, location, person, activity, and rating filters) - memoized to prevent unnecessary recalculations
   const dateFilteredPhotos = useFilteredPhotos(
@@ -331,6 +423,8 @@ export const GalleryView: React.FC = () => {
   // Apply search filter and track matched tags
   const { searchQuery } = useAppStore();
   const { searchFilteredPhotos, matchedTagsByPhoto } = useMemo(() => {
+    const searchStart = performance.now();
+    
     if (!searchQuery || searchQuery.trim() === '') {
       return { searchFilteredPhotos: dateFilteredPhotos, matchedTagsByPhoto: new Map<string, string[]>() };
     }
@@ -397,22 +491,69 @@ export const GalleryView: React.FC = () => {
       return matches;
     });
     
+    const searchEnd = performance.now();
+    const searchTime = searchEnd - searchStart;
+    
+    if (import.meta.env.DEV && searchTime > 100) {
+      console.log(`⚠️ [PERF] Search filtering took ${searchTime.toFixed(2)}ms for ${dateFilteredPhotos.length} photos → ${filtered.length} results`);
+    }
+    
     return { searchFilteredPhotos: filtered, matchedTagsByPhoto: matchedTags };
   }, [dateFilteredPhotos, searchQuery]);
   
   // Further filter by selected album
   const filteredPhotos = useMemo(() => {
-    if (!selectedAlbumId) return searchFilteredPhotos;
-    
+  const albumStart = performance.now();
+  
+  let result;
+  
+  if (!selectedAlbumId) {
+    result = searchFilteredPhotos;
+  } else {
     const album = albums.find((a) => a.id === selectedAlbumId);
-    if (!album) return searchFilteredPhotos;
     
-    return searchFilteredPhotos.filter((photo) => 
-      album.photo_paths.includes(photo.path)
-    );
-  }, [searchFilteredPhotos, selectedAlbumId, albums]);
+    if (!album) {
+      result = searchFilteredPhotos;
+    } else {
+      // --- THE OPTIMIZATION ---
+      // 1. Create a Set from the paths. Set lookups (.has) are O(1).
+      // Doing this once outside the filter loop is extremely efficient.
+      const albumPaths = new Set(album.photo_paths);
+      
+      // 2. Filter the photos. 
+      // Before, .includes() was looping through the album for every photo.
+      // Now, .has() is a direct memory address check.
+      result = searchFilteredPhotos.filter((photo) => 
+        albumPaths.has(photo.path)
+      );
+    }
+  }
+  
+  const albumEnd = performance.now();
+  const albumTime = albumEnd - albumStart;
+  
+  // --- LOGGING PRESERVED ---
+  if (import.meta.env.DEV) {
+    if (albumTime > 50) {
+      console.log(`⚠️ [PERF] Album filtering took ${albumTime.toFixed(2)}ms for ${searchFilteredPhotos.length} photos → ${result.length} results`);
+    }
+
+    if (result.length > 5000) {
+      console.log(`📊 [PERF] Large library detected (${result.length} photos). Virtual scrolling will handle performance optimization.`);
+    }
+  }
+
+  return result;
+}, [searchFilteredPhotos, selectedAlbumId, albums]);
 
   const selectedAlbum = albums.find((a) => a.id === selectedAlbumId);
+
+  // VIEWER PERFORMANCE MONITORING TEMPORARILY DISABLED - CAUSING SEVERE SLOWDOWN
+  // const viewerPerformance = useViewerPerformance(filteredPhotos, currentPhotoIndex || 0, {
+  //   targetOpeningTime: 2000,
+  //   targetNavigationTime: 1000,
+  //   enablePreloading: true,
+  // });
 
   // Filter presets
   const filterPresets = useFilterPresets(photos, setFilters, setColorFilter, setCountryFilter, setAspectRatioFilter);
@@ -504,7 +645,40 @@ export const GalleryView: React.FC = () => {
   }, [yearFilter, monthFilter, colorFilter, countryFilter, personFilter, activityFilter, aspectRatioFilter, selectedAlbumId, selectedAlbum, photos, setFilters, setColorFilter, setCountryFilter, setPersonFilter, setActivityFilter, setAspectRatioFilter]);
 
   const handlePhotoClick = (_photo: typeof filteredPhotos[0], index: number) => {
+    startRender();
+    startOperation('photo-click');
+    
+    // Store click time globally for FullscreenViewer to access
+    const clickTime = performance.now();
+    (window as any).__photoClickTime = clickTime;
+    
+    if (import.meta.env.DEV) {
+      console.log('�️ [PBERF] Photo clicked:', _photo.path);
+      console.log('🔧 [DEBUG] Advanced image loading disabled for stability');
+    }
+    
     setCurrentPhotoIndex(index);
+    
+    // DEVELOPMENT MODE STABILITY: Use configuration-based preloading
+    const maxPreloaded = devConfig.maxPreloadedImages;
+    const preloadCount = Math.min(maxPreloaded, 2); // Limit to 2 for basic preloading
+    
+    if (devConfig.enableVerboseLogging) {
+      console.log(`ℹ️ [PERF] Using memory-safe preloading (max: ${preloadCount})`);
+    }
+    
+    // Basic preloading - respect configuration limits
+    if (index < filteredPhotos.length - 1 && preloadCount > 0) {
+      const nextImg = new Image();
+      nextImg.src = convertFileSrc(filteredPhotos[index + 1].path);
+    }
+    if (index > 0 && preloadCount > 1) {
+      const prevImg = new Image();
+      prevImg.src = convertFileSrc(filteredPhotos[index - 1].path);
+    }
+    
+    endRender();
+    endOperation('photo-click');
   };
 
   const handleCloseViewer = () => {
@@ -609,20 +783,31 @@ export const GalleryView: React.FC = () => {
       return;
     }
 
+    // Show immediate feedback
+    setAlbumToast({ message: 'Removing from album...', type: 'info' });
+
     try {
       console.log('📤 Calling removePhotoFromAlbum...');
       await removePhotoFromAlbum(selectedAlbumId, photo.path);
       console.log('✅ Photo removed, reloading albums...');
       await loadAlbums();
       console.log('✅ Albums reloaded');
+      
+      // Show success toast
+      setAlbumToast({ message: 'Photo removed from album', type: 'success' });
+      setTimeout(() => setAlbumToast(null), 2500);
     } catch (error) {
       console.error('Failed to remove photo from album:', error);
-      alert(`Failed to remove photo from album: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setAlbumToast({ message: 'Failed to remove photo', type: 'error' });
+      setTimeout(() => setAlbumToast(null), 3000);
     }
   };
 
   const handleAlbumPickerSelect = async (albumId: string) => {
     if (!albumPickerPhoto) return;
+
+    // Show immediate feedback
+    setAlbumToast({ message: 'Adding to album...', type: 'info' });
 
     try {
       console.log('📸 Adding photo to album:', { albumId, photoPath: albumPickerPhoto.path });
@@ -631,22 +816,36 @@ export const GalleryView: React.FC = () => {
       await loadAlbums();
       console.log('✅ Albums reloaded, current count:', albums.length);
       setAlbumPickerPhoto(null); // Close the dialog
+      
+      // Show success toast
+      setAlbumToast({ message: 'Photo added to album', type: 'success' });
+      setTimeout(() => setAlbumToast(null), 2500);
     } catch (error) {
       console.error('❌ Failed to add photo to album:', error);
-      alert(`Failed to add photo to album: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setAlbumToast({ message: 'Failed to add photo', type: 'error' });
+      setTimeout(() => setAlbumToast(null), 3000);
     }
   };
 
   const handleAlbumPickerCreateNew = async (name: string) => {
     if (!albumPickerPhoto) return;
 
+    // Show immediate feedback
+    setAlbumToast({ message: 'Creating album...', type: 'info' });
+
     try {
       const newAlbum = await createAlbum(name);
       await addPhotoToAlbum((newAlbum as Album).id, albumPickerPhoto.path);
       await loadAlbums();
+      setAlbumPickerPhoto(null); // Close the dialog
+      
+      // Show success toast
+      setAlbumToast({ message: `Album "${name}" created`, type: 'success' });
+      setTimeout(() => setAlbumToast(null), 2500);
     } catch (error) {
       console.error('Failed to create album and add photo:', error);
-      alert(`Failed to create album: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setAlbumToast({ message: 'Failed to create album', type: 'error' });
+      setTimeout(() => setAlbumToast(null), 3000);
     }
   };
 
@@ -705,6 +904,23 @@ export const GalleryView: React.FC = () => {
     // Add the tag to the filter (this will trigger filtering)
     addTag(tagName);
   };
+
+  // Preload next/previous images when viewer opens or changes photo
+  useEffect(() => {
+    if (currentPhotoIndex === null) return;
+    
+    // Preload next image
+    if (currentPhotoIndex < filteredPhotos.length - 1) {
+      const nextImg = new Image();
+      nextImg.src = convertFileSrc(filteredPhotos[currentPhotoIndex + 1].path);
+    }
+    
+    // Preload previous image
+    if (currentPhotoIndex > 0) {
+      const prevImg = new Image();
+      prevImg.src = convertFileSrc(filteredPhotos[currentPhotoIndex - 1].path);
+    }
+  }, [currentPhotoIndex, filteredPhotos]);
 
   // Navigation handlers for fullscreen viewer (memoized to prevent slideshow issues)
   const handleNext = useCallback(() => {
@@ -839,6 +1055,11 @@ export const GalleryView: React.FC = () => {
 
   const handleBatchAlbumSelect = async (albumId: string) => {
     const paths = Array.from(selectedPhotoPaths);
+    const count = paths.length;
+    
+    // Show immediate feedback
+    setAlbumToast({ message: `Adding ${count} ${count === 1 ? 'photo' : 'photos'}...`, type: 'info' });
+    
     let successCount = 0;
     let failCount = 0;
 
@@ -857,19 +1078,23 @@ export const GalleryView: React.FC = () => {
     setShowBatchAlbumPicker(false);
 
     if (failCount > 0) {
-      alert(`Added ${successCount} photos to album, ${failCount} failed`);
+      setAlbumToast({ message: `Added ${successCount}, ${failCount} failed`, type: 'error' });
     } else {
-      alert(`Successfully added ${successCount} ${successCount === 1 ? 'photo' : 'photos'} to album`);
+      setAlbumToast({ message: `Added ${successCount} ${successCount === 1 ? 'photo' : 'photos'} to album`, type: 'success' });
     }
+    setTimeout(() => setAlbumToast(null), 3000);
   };
 
   const handleBatchAlbumCreateNew = async (name: string) => {
+    setAlbumToast({ message: 'Creating album...', type: 'info' });
+    
     try {
       const newAlbum = await createAlbum(name);
       await handleBatchAlbumSelect((newAlbum as Album).id);
     } catch (error) {
       console.error('Failed to create album:', error);
-      alert(`Failed to create album: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setAlbumToast({ message: 'Failed to create album', type: 'error' });
+      setTimeout(() => setAlbumToast(null), 3000);
     }
   };
 
@@ -921,21 +1146,42 @@ export const GalleryView: React.FC = () => {
 
       // Listen for individual photo discoveries (progressive loading)
       const unlistenPhoto = await listen<PhotoDiscovered>('photo-discovered', (event) => {
-        console.log('Photo discovered:', event.payload.index + 1, 'of', event.payload.total);
         accumulatedPhotos.current.push(event.payload.photo);
         
-        // Update UI immediately for small batches, or every 5 photos for large batches
-        const shouldUpdate = event.payload.total < 20 || 
-                            accumulatedPhotos.current.length % 5 === 0 || 
-                            event.payload.index === event.payload.total - 1;
+        // Progressive UI updates based on library size
+        const total = event.payload.total;
+        const current = accumulatedPhotos.current.length;
+        
+        let shouldUpdate = false;
+        
+        if (total < 100) {
+          // Small libraries: update every photo
+          shouldUpdate = true;
+        } else if (total < 1000) {
+          // Medium libraries: update every 10 photos
+          shouldUpdate = current % 10 === 0;
+        } else if (total < 5000) {
+          // Large libraries: update every 25 photos
+          shouldUpdate = current % 25 === 0;
+        } else {
+          // Very large libraries: update every 50 photos
+          shouldUpdate = current % 50 === 0;
+        }
+        
+        // Always update on first photo and last photo
+        if (current === 1 || event.payload.index === total - 1) {
+          shouldUpdate = true;
+        }
         
         if (shouldUpdate) {
+          console.log(`📸 Discovered ${current}/${total} photos`);
           setPhotos([...accumulatedPhotos.current]);
         }
         
-        // After first batch of photos (30), stop showing loading screen
-        if (accumulatedPhotos.current.length === 30) {
-          console.log('✓ First 30 photos loaded, showing gallery...');
+        // Show gallery after first 50 photos for large libraries, 20 for smaller ones
+        const showGalleryThreshold = total > 1000 ? 50 : 20;
+        if (current === showGalleryThreshold) {
+          console.log(`✓ First ${showGalleryThreshold} photos loaded, showing gallery...`);
           setLoading(false);
           setFilters(null, null);
         }
@@ -946,25 +1192,31 @@ export const GalleryView: React.FC = () => {
         console.log('Scan progress:', event.payload);
       });
 
-      // Scan the new directory AND create folder-based albums
-      const result = await scanDirectoryWithAlbums(selected);
-      
-      // Clean up listeners
-      unlistenPhoto();
-      unlistenProgress();
-      
-      // IMPORTANT: Load ALL photos from database, not just the scanned ones
-      // This ensures the photo count includes both old and new photos
-      console.log(`Scanned ${result.photos.length} new photos, loading all photos from database...`);
-      const { invoke } = await import('@tauri-apps/api/core');
-      const allPhotos = await invoke<Photo[]>('load_index_command');
-      setPhotos(allPhotos);
-      console.log(`✓ Loaded ${allPhotos.length} total photos from database`);
-      
-      // Albums are already saved to database by the backend
-      // Load them to get the complete list with photo counts
-      console.log(`Created ${result.albums.length} folder-based albums, loading from database...`);
-      await loadAlbums();
+      // Listen for scan completion
+      const unlistenComplete = await listen('scan-complete', async () => {
+        console.log('✓ Scan complete, loading all photos from database...');
+        
+        // Clean up listeners
+        unlistenPhoto();
+        unlistenProgress();
+        unlistenComplete();
+        
+        // Load ALL photos from database after scan completes
+        try {
+          const { invoke } = await import('@tauri-apps/api/core');
+          const allPhotos = await invoke<Photo[]>('load_index_command');
+          setPhotos(allPhotos);
+          console.log(`✓ Final load complete: ${allPhotos.length} total photos from database`);
+        } catch (error) {
+          console.error('Failed to load final photo list:', error);
+          // Keep the accumulated photos if final load fails
+        }
+        
+        setLoading(false);
+      });
+
+      // Start streaming scan (non-blocking)
+      await startScan(selected);
       
       // Reset filters (if not already done)
       setFilters(null, null);
@@ -972,7 +1224,7 @@ export const GalleryView: React.FC = () => {
       // Stop loading (if not already stopped after first 30)
       setLoading(false);
       
-      console.log(`✓ Import complete: ${allPhotos.length} total photos, ${result.albums.length} new albums`);
+      //console.log(`✓ Import complete: ${allPhotos.length} total photos`);
     } catch (error) {
       console.error('Failed to change folder:', error);
       setError(error instanceof Error ? error.message : 'Failed to change folder');
@@ -1388,6 +1640,30 @@ export const GalleryView: React.FC = () => {
               </button>
               */}
               
+              {/* PERFORMANCE MONITORS TEMPORARILY DISABLED */}
+              {/* <div className="hidden lg:flex items-center gap-3">
+                <SimplePerfMonitor label="Gallery" />
+                <div className="w-px h-4 bg-gray-600" />
+                <SimplePerfMonitor label="Scroll" />
+                <div className="w-px h-4 bg-gray-600" />
+                <SimplePerfMonitor label="Viewer" />
+              </div> */}
+              
+              {/* Development Mode Status (Development Only) */}
+              {import.meta.env.DEV && (
+                <>
+                  <div className="w-px h-4 bg-gray-600" />
+                  <div className="relative">
+                    <Suspense fallback={<div className="w-12 h-6 bg-gray-700 rounded animate-pulse" />}>
+                      {React.createElement(
+                        React.lazy(() => import('./DevModeStatus').then(m => ({ default: m.DevModeStatus }))),
+                        { className: 'relative' }
+                      )}
+                    </Suspense>
+                  </div>
+                </>
+              )}
+              
               <button
                 onClick={() => setShowSettings(true)}
                 className="p-2 hover:bg-gray-700 rounded-lg transition-colors text-gray-400 hover:text-white"
@@ -1425,7 +1701,7 @@ export const GalleryView: React.FC = () => {
           )}
         </header>
 
-        <main className="flex-1 overflow-auto">
+        <main className="flex-1 relative min-h-0">
           {settings.gallery_layout === 'masonry' ? (
             <JustifiedGalleryGrid
               photos={filteredPhotos}
@@ -1542,9 +1818,27 @@ export const GalleryView: React.FC = () => {
         onClose={() => setThumbnailProgress(null)}
       />
 
+      {/* Album operation toast notification */}
+      {albumToast && (
+        <div className={`fixed bottom-4 right-4 bg-gray-800/95 backdrop-blur-sm border rounded-lg px-4 py-3 shadow-xl z-50 transition-all duration-200 ${
+          albumToast.type === 'success' ? 'border-green-500/50' : 
+          albumToast.type === 'error' ? 'border-red-500/50' : 
+          'border-blue-500/50'
+        }`}>
+          <div className="flex items-center gap-3">
+            <div className={`w-2 h-2 rounded-full ${
+              albumToast.type === 'success' ? 'bg-green-500' : 
+              albumToast.type === 'error' ? 'bg-red-500' : 
+              'bg-blue-500 animate-pulse'
+            }`} />
+            <span className="text-sm text-white">{albumToast.message}</span>
+          </div>
+        </div>
+      )}
+
       {/* Simple toast notification for thumbnail generation */}
       {showThumbnailToast && (
-        <div className="fixed bottom-4 right-4 bg-gray-800/95 backdrop-blur-sm border border-gray-700 rounded-lg px-4 py-3 shadow-xl z-50">
+        <div className="fixed bottom-20 right-4 bg-gray-800/95 backdrop-blur-sm border border-gray-700 rounded-lg px-4 py-3 shadow-xl z-50">
           <div className="flex items-center gap-3">
             <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse" />
             <span className="text-sm text-white">Generating thumbnails in background...</span>
@@ -1554,7 +1848,7 @@ export const GalleryView: React.FC = () => {
 
       {/* Simple toast notification for color extraction */}
       {showColorExtractionToast && (
-        <div className="fixed bottom-4 right-4 bg-gray-800/95 backdrop-blur-sm border border-gray-700 rounded-lg px-4 py-3 shadow-xl z-50">
+        <div className="fixed bottom-36 right-4 bg-gray-800/95 backdrop-blur-sm border border-gray-700 rounded-lg px-4 py-3 shadow-xl z-50">
           <div className="flex items-center gap-3">
             <div className="w-2 h-2 bg-purple-500 rounded-full animate-pulse" />
             <div>

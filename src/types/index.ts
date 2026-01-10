@@ -75,6 +75,36 @@ export interface ScanProgress {
   discovered: number;
   processed: number;
   current_path: string;
+  directories_processed: number;
+  directories_total?: number;
+  supported_files: number;
+  unsupported_files: number;
+  skipped_files: number;
+  estimated_time_remaining_ms?: number;
+  scan_speed_files_per_second: number;
+  incremental?: boolean; // Added for incremental scan support
+}
+
+export interface ScanError {
+  error: string;
+  path: string;
+  error_type: 'permission_denied' | 'invalid_path' | 'io_error' | 'metadata_error';
+}
+
+export interface ScanComplete {
+  total_photos: number;
+  duration_ms: number;
+  directories_processed: number;
+  supported_files: number;
+  unsupported_files: number;
+  skipped_files: number;
+  errors_encountered: number;
+  scan_speed_files_per_second: number;
+  incremental?: boolean; // Added for incremental scan support
+  new_photos?: number; // Added for incremental scan results
+  updated_photos?: number; // Added for incremental scan results
+  deleted_photos?: number; // Added for incremental scan results
+  unchanged_photos?: number; // Added for incremental scan results
 }
 
 export interface PhotoDiscovered {
@@ -86,6 +116,13 @@ export interface PhotoDiscovered {
 export interface ScanResult {
   photos: Photo[];
   albums: Album[];
+}
+
+export interface SystemFolders {
+  documents: string | null;
+  pictures: string | null;
+  desktop: string | null;
+  downloads: string | null;
 }
 
 export type ViewMode = 'grid' | 'fullscreen';
@@ -321,3 +358,46 @@ export interface BackupConfig {
 
 // Color grading types
 export * from './colorGrading';
+
+// Advanced Image Loading Types
+
+export interface ImageData {
+  data: number[]; // Image bytes as array
+  width: number;
+  height: number;
+  size_tier: ImageSize;
+  format: ImageFormat;
+  file_size: number;
+}
+
+export type ImageSize = 'Thumbnail' | 'Preview' | 'Full';
+
+export type ImageFormat = 'JPEG' | 'PNG' | 'WebP' | 'HEIC' | 'AVIF' | 'TIFF' | 'RAW';
+
+export type Priority = 'Immediate' | 'High' | 'Normal' | 'Low';
+
+export interface CacheStatistics {
+  memory_usage_mb: number;
+  disk_usage_mb: number;
+  total_items: number;
+  hit_rate: number;
+  preload_queue_size: number;
+  active_preloads: number;
+}
+
+export interface PreloadStatus {
+  active_tasks: number;
+  queued_tasks: number;
+  completed_tasks: number;
+  failed_tasks: number;
+}
+
+export interface ImageCacheConfig {
+  memory_limit_mb: number;
+  disk_limit_mb: number;
+  preload_range: number;
+  max_concurrent_preloads: number;
+  preload_timeout_ms: number;
+  enable_webp_cache: boolean;
+  cache_directory?: string;
+}

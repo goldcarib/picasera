@@ -90,6 +90,13 @@ pub fn scan_directory(path: &Path, recursive: bool) -> Result<Vec<PathBuf>, Stri
                     continue;
                 }
                 
+                // Skip Picasera's own thumbnail cache directory
+                if let Ok(cache_dir) = crate::cache::get_cache_dir() {
+                    if path.starts_with(&cache_dir) {
+                        continue;
+                    }
+                }
+                
                 // Check if it's a supported image
                 if is_supported_image(path) {
                     image_paths.push(path.to_path_buf());

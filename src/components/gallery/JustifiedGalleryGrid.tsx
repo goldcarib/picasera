@@ -44,7 +44,7 @@ export const JustifiedGalleryGrid: React.FC<JustifiedGalleryGridProps> = ({
     typeof window !== 'undefined' ? window.innerWidth - sidebarWidth - padding : 1200
   );
 
-  // Update container width on resize or sidebar state change
+  // Update container width on resize or sidebar state change with debouncing
   React.useEffect(() => {
     const handleResize = () => {
       setContainerWidth(window.innerWidth - sidebarWidth - padding);
@@ -53,8 +53,22 @@ export const JustifiedGalleryGrid: React.FC<JustifiedGalleryGridProps> = ({
     // Update immediately when sidebar state changes
     handleResize();
 
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    // Debounce resize events for better performance
+    let resizeTimeout: number | null = null;
+    const debouncedResize = () => {
+      if (resizeTimeout !== null) {
+        clearTimeout(resizeTimeout);
+      }
+      resizeTimeout = window.setTimeout(handleResize, 150);
+    };
+
+    window.addEventListener('resize', debouncedResize);
+    return () => {
+      window.removeEventListener('resize', debouncedResize);
+      if (resizeTimeout !== null) {
+        clearTimeout(resizeTimeout);
+      }
+    };
   }, [sidebarWidth, sidebarCollapsed]);
 
   // Calculate justified layout
@@ -142,7 +156,7 @@ export const JustifiedGalleryGrid: React.FC<JustifiedGalleryGridProps> = ({
   }
 
   return (
-    <div className="p-4 space-y-1">
+    <div className="p-4 space-y-1 resize-optimized">
       {rows.map((row, rowIndex) => (
         <div key={rowIndex} className="flex gap-1" style={{ height: `${row.height}px` }}>
           {row.photos.map((photo, photoIndex) => {

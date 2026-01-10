@@ -11,6 +11,67 @@
     "dialog:allow-ask",
     "dialog:allow-message",
     "opener:default",
-    "opener:allow-reveal-item-in-dir"
+    "opener:allow-reveal-item-in-dir",
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [
+        {
+          "path": "$HOME/**"
+        },
+        {
+          "path": "$DESKTOP/**"
+        },
+        {
+          "path": "$DOCUMENT/**"
+        },
+        {
+          "path": "$DOWNLOAD/**"
+        },
+        {
+          "path": "$PICTURE/**"
+        },
+        {
+          "path": "$VIDEO/**"
+        },
+        {
+          "path": "$APPDATA/**"
+        },
+        {
+          "path": "$CACHE/**"
+        },
+        {
+          "path": "C:**"
+        },
+        {
+          "path": "D:**"
+        },
+        {
+          "path": "E:**"
+        },
+        {
+          "path": "F:**"
+        },
+        {
+          "path": "C:\\Users\\**"
+        },
+        {
+          "path": "C:\\**"
+        },
+        {
+          "path": "D:\\**"
+        },
+        {
+          "path": "E:\\**"
+        },
+        {
+          "path": "F:\\**"
+        }
+      ]
+    },
+    "fs:allow-read-text-file",
+    "fs:default",
+    "fs:allow-read-dir",
+    "fs:allow-exists",
+    "fs:allow-stat"
   ]
 }

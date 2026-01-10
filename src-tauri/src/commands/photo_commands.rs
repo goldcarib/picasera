@@ -1,6 +1,7 @@
 use crate::indexer::{extract_metadata, scan_directory, validate_path};
 use crate::models::Photo;
 use tauri::{Emitter, Manager, Window};
+use std::path::PathBuf;
 
 /// Progress information for directory scanning
 #[derive(Debug, Clone, serde::Serialize)]
@@ -26,121 +27,9 @@ pub struct First30Progress {
     pub current_path: String,
 }
 
-/// Scans a directory for photos and returns their metadata
-/// Uses parallel processing for fast metadata extraction
-/// Emits individual photos as they are discovered for progressive loading
-#[tauri::command]
-pub async fn scan_directory_command(path: String, window: Window) -> Result<Vec<Photo>, String> {
-    use rayon::prelude::*;
-    
-    // Validate the path
-    let validated_path = validate_path(&path)?;
-    
-    // Clone window for auto-start task
-    let window_for_autostart = window.clone();
-    
-    // Spawn blocking task for I/O-intensive work
-    let photos = tokio::task::spawn_blocking(move || {
-        // Scan for image files (recursive by default)
-        let image_paths = scan_directory(&validated_path, true)?;
-        let total = image_paths.len();
-        
-        eprintln!("Discovered {} images, extracting metadata in parallel...", total);
-        
-        // Emit initial discovery count
-        let _ = window.emit("scan-progress", ScanProgress {
-            discovered: total,
-            processed: 0,
-            current_path: String::new(),
-        });
-        
-        // Process in chunks for progressive loading
-        const CHUNK_SIZE: usize = 50;
-        let mut all_photos = Vec::new();
-        
-        for (chunk_idx, chunk) in image_paths.chunks(CHUNK_SIZE).enumerate() {
-            // Extract metadata in parallel for this chunk
-            let chunk_photos: Vec<Photo> = chunk
-                .par_iter()
-                .filter_map(|image_path| {
-                    match extract_metadata(image_path) {
-                        Ok(photo) => Some(photo),
-                        Err(e) => {
-                            eprintln!("Failed to extract metadata for {:?}: {}", image_path, e);
-                            None
-                        }
-                    }
-                })
-                .collect();
-            
-            // Emit photos from this chunk for progressive loading
-            for (i, photo) in chunk_photos.iter().enumerate() {
-                let _ = window.emit("photo-discovered", PhotoDiscovered {
-                    photo: photo.clone(),
-                    index: all_photos.len() + i,
-                    total,
-                });
-            }
-            
-            all_photos.extend(chunk_photos);
-            
-            // Emit progress
-            let progress = ScanProgress {
-                discovered: total,
-                processed: all_photos.len(),
-                current_path: format!("Chunk {}/{}", chunk_idx + 1, (total + CHUNK_SIZE - 1) / CHUNK_SIZE),
-            };
-            let _ = window.emit("scan-progress", progress);
-            
-            eprintln!("Processed chunk {}: {}/{} photos", chunk_idx + 1, all_photos.len(), total);
-        }
-        
-        eprintln!("Scan complete: {} photos discovered", all_photos.len());
-        
-        // Load existing ratings from database for these photos
-        eprintln!("Loading existing ratings from database...");
-        let db = match crate::database::Database::new() {
-            Ok(db) => db,
-            Err(e) => {
-                eprintln!("Warning: Failed to connect to database for ratings: {}", e);
-                return Ok::<Vec<Photo>, String>(all_photos);
-            }
-        };
-        
-        for photo in &mut all_photos {
-            if let Ok(Some(existing_photo)) = db.get_photo(&photo.path) {
-                // Preserve the rating and tags from the database
-                photo.rating = existing_photo.rating;
-                photo.tags = existing_photo.tags;
-            }
-        }
-        
-        eprintln!("Ratings and tags loaded from database");
-        
-        Ok::<Vec<Photo>, String>(all_photos)
-    })
-    .await
-    .map_err(|e| format!("Scan task failed: {}", e))??;
-    
-    // Save photos to database first, then auto-start color extraction
-    // This ensures foreign key constraints are satisfied
-    let photos_clone = photos.clone();
-    tokio::spawn(async move {
-        // Save photos to database
-        if let Err(e) = crate::repository::save_index(&photos_clone) {
-            eprintln!("Failed to save photos before color extraction: {}", e);
-            return;
-        }
-        
-        // Small delay to ensure database write completes
-        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-        
-        // Now start color extraction
-        crate::commands::color_commands::auto_start_color_extraction(photos_clone, window_for_autostart).await;
-    });
-    
-    Ok(photos)
-}
+// REMOVED: scan_directory_command has been replaced by streaming scan commands
+// in streaming_scan_commands.rs (start_scan_command, cancel_scan_command)
+// The old blocking command caused UI freezing and has been deprecated.
 
 /// Indexes a single photo file and returns its metadata
 #[tauri::command]
@@ -156,6 +45,26 @@ pub fn index_single_photo_command(path: String) -> Result<Photo, String> {
     let photo = extract_metadata(photo_path)?;
     
     Ok(photo)
+}
+
+/// Extracts EXIF data from a photo on-demand
+#[tauri::command]
+pub fn extract_exif_command(path: String) -> Result<Option<crate::models::ExifData>, String> {
+    use crate::indexer::metadata::extract_exif;
+    use std::path::Path;
+    
+    let photo_path = Path::new(&path);
+    
+    // Validate the path exists
+    if !photo_path.exists() {
+        return Err(format!("Photo file not found: {}", path));
+    }
+    
+    // Extract EXIF data
+    match extract_exif(photo_path) {
+        Ok(exif) => Ok(Some(exif)),
+        Err(_) => Ok(None), // Return None if EXIF extraction fails
+    }
 }
 
 /// Deletes a photo file from disk and removes its cached thumbnail
@@ -236,12 +145,7 @@ mod tests {
     use std::path::PathBuf;
     use std::fs;
     
-    // TODO: Fix this test - scan_directory_command now requires a Window parameter
-    // #[test]
-    // fn test_scan_directory_invalid_path() {
-    //     let result = scan_directory_command("nonexistent_path".to_string());
-    //     assert!(result.is_err());
-    // }
+    // NOTE: Old scan_directory_command tests removed - use streaming scan commands instead
     
     /// **Feature: thumbnail-optimization, Property 16: First 30 viewport priority**
     /// **Validates: Requirements 5.1, 5.2**
@@ -282,7 +186,7 @@ mod tests {
         }
         
         // Simulate the scan behavior (without the async/Window parts)
-        // In the real implementation, scan_directory_command generates first 30 thumbnails
+        // In the real implementation, streaming scan commands generate first 30 thumbnails
         // Here we test the core logic
         
         // Step 1: Verify no thumbnails exist initially
@@ -295,7 +199,7 @@ mod tests {
             );
         }
         
-        // Step 2: Generate thumbnails for first 30 (simulating scan_directory_command behavior)
+        // Step 2: Generate thumbnails for first 30 (simulating streaming scan behavior)
         let first_30_count = std::cmp::min(30, test_photos.len());
         for (i, photo_path) in test_photos.iter().take(first_30_count).enumerate() {
             let result = crate::cache::get_or_generate_thumbnail(photo_path.to_str().unwrap());
@@ -548,13 +452,14 @@ pub async fn scan_directory_with_albums_command(
         });
         
         // Process in chunks for progressive loading
-        const CHUNK_SIZE: usize = 50;
+        const CHUNK_SIZE: usize = 10; // Reduced from 50 for better responsiveness
         let mut all_photos = Vec::new();
         
         for (chunk_idx, chunk) in image_paths.chunks(CHUNK_SIZE).enumerate() {
-            // Extract metadata in parallel for this chunk
+            // Extract metadata with limited parallelism to prevent system overload
             let chunk_photos: Vec<Photo> = chunk
                 .par_iter()
+                .with_max_len(5) // Limit parallel threads to 5 to prevent overwhelming
                 .filter_map(|image_path| {
                     match extract_metadata(image_path) {
                         Ok(photo) => Some(photo),
@@ -586,6 +491,9 @@ pub async fn scan_directory_with_albums_command(
             let _ = window.emit("scan-progress", progress);
             
             eprintln!("Processed chunk {}: {}/{} photos", chunk_idx + 1, all_photos.len(), total);
+            
+            // Small delay to let UI breathe between chunks
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
         
         eprintln!("Scan complete: {} photos discovered", all_photos.len());
@@ -656,21 +564,22 @@ pub fn get_rating_statistics() -> Result<crate::models::RatingStats, String> {
 #[tauri::command]
 pub fn add_rating_column_manually() -> Result<String, String> {
     let db = crate::database::Database::new()?;
+    let conn = db.connection()?;
     
     // Try to add the column (will fail silently if it already exists)
-    db.connection().execute(
+    conn.execute(
         "ALTER TABLE photos ADD COLUMN rating INTEGER DEFAULT 0",
         [],
     ).ok(); // Ignore error if column already exists
     
     // Create index for fast rating filtering
-    db.connection().execute(
+    conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_photos_rating ON photos(rating)",
         [],
     ).map_err(|e| format!("Failed to create rating index: {}", e))?;
     
     // Verify the column exists
-    let column_exists: i32 = db.connection()
+    let column_exists: i32 = conn
         .query_row(
             "SELECT COUNT(*) FROM pragma_table_info('photos') WHERE name='rating'",
             [],
@@ -690,3 +599,522 @@ pub fn add_rating_column_manually() -> Result<String, String> {
 // ============================================================================
 // Tag commands have been moved to tag_commands.rs
 // They are registered in lib.rs with _command suffix
+
+// ============================================================================
+// ENHANCED SETUP FLOW COMMANDS
+// ============================================================================
+
+/// System folders for common photo locations
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SystemFolders {
+    pub documents: Option<String>,
+    pub pictures: Option<String>,
+    pub desktop: Option<String>,
+    pub downloads: Option<String>,
+}
+
+/// Gets paths to common system folders (Documents, Pictures, Desktop, Downloads)
+/// Returns None for folders that don't exist or can't be accessed
+#[tauri::command]
+pub fn get_system_folders_command() -> Result<SystemFolders, String> {
+    Ok(SystemFolders {
+        documents: dirs::document_dir().and_then(|p| p.to_str().map(String::from)),
+        pictures: dirs::picture_dir().and_then(|p| p.to_str().map(String::from)),
+        desktop: dirs::desktop_dir().and_then(|p| p.to_str().map(String::from)),
+        downloads: dirs::download_dir().and_then(|p| p.to_str().map(String::from)),
+    })
+}
+
+/// Scans multiple directories in parallel and returns combined photo list
+/// Deduplicates photos found in multiple paths
+/// Emits photo-discovered events for progressive loading
+#[tauri::command]
+pub async fn scan_multiple_directories_command(
+    paths: Vec<String>,
+    window: Window,
+) -> Result<Vec<Photo>, String> {
+    use rayon::prelude::*;
+    use std::collections::HashSet;
+    
+    if paths.is_empty() {
+        return Err("No paths provided for scanning".to_string());
+    }
+    
+    // Validate all paths first
+    let validated_paths: Result<Vec<_>, String> = paths
+        .iter()
+        .map(|p| validate_path(p))
+        .collect();
+    let validated_paths = validated_paths?;
+    
+    // Clone window for auto-start task
+    let window_for_autostart = window.clone();
+    
+    // Spawn blocking task for I/O-intensive work
+    let photos = tokio::task::spawn_blocking(move || {
+        let mut all_image_paths = Vec::new();
+        let mut seen_paths = HashSet::new();
+        
+        // Scan all directories
+        for validated_path in &validated_paths {
+            match scan_directory(validated_path, true) {
+                Ok(image_paths) => {
+                    // Deduplicate paths
+                    for path in image_paths {
+                        let path_str = path.to_string_lossy().to_string();
+                        if seen_paths.insert(path_str.clone()) {
+                            all_image_paths.push(path);
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Warning: Failed to scan {:?}: {}", validated_path, e);
+                    // Continue with other directories
+                }
+            }
+        }
+        
+        let total = all_image_paths.len();
+        eprintln!("Discovered {} unique images across {} directories, extracting metadata...", 
+                  total, validated_paths.len());
+        
+        // Emit initial discovery count
+        let _ = window.emit("scan-progress", ScanProgress {
+            discovered: total,
+            processed: 0,
+            current_path: String::new(),
+        });
+        
+        // Process in chunks for progressive loading
+        const CHUNK_SIZE: usize = 50;
+        let mut all_photos = Vec::new();
+        
+        for (chunk_idx, chunk) in all_image_paths.chunks(CHUNK_SIZE).enumerate() {
+            // Extract metadata in parallel for this chunk
+            let chunk_photos: Vec<Photo> = chunk
+                .par_iter()
+                .filter_map(|image_path| {
+                    match extract_metadata(image_path) {
+                        Ok(photo) => Some(photo),
+                        Err(e) => {
+                            eprintln!("Failed to extract metadata for {:?}: {}", image_path, e);
+                            None
+                        }
+                    }
+                })
+                .collect();
+            
+            // Emit photos from this chunk for progressive loading
+            for (i, photo) in chunk_photos.iter().enumerate() {
+                let _ = window.emit("photo-discovered", PhotoDiscovered {
+                    photo: photo.clone(),
+                    index: all_photos.len() + i,
+                    total,
+                });
+            }
+            
+            all_photos.extend(chunk_photos);
+            
+            // Emit progress
+            let progress = ScanProgress {
+                discovered: total,
+                processed: all_photos.len(),
+                current_path: format!("Chunk {}/{}", chunk_idx + 1, (total + CHUNK_SIZE - 1) / CHUNK_SIZE),
+            };
+            let _ = window.emit("scan-progress", progress);
+            
+            eprintln!("Processed chunk {}: {}/{} photos", chunk_idx + 1, all_photos.len(), total);
+        }
+        
+        eprintln!("Multi-directory scan complete: {} photos discovered", all_photos.len());
+        
+        // Load existing ratings from database for these photos
+        eprintln!("Loading existing ratings from database...");
+        let db = match crate::database::Database::new() {
+            Ok(db) => db,
+            Err(e) => {
+                eprintln!("Warning: Failed to connect to database for ratings: {}", e);
+                return Ok::<Vec<Photo>, String>(all_photos);
+            }
+        };
+        
+        for photo in &mut all_photos {
+            if let Ok(Some(existing_photo)) = db.get_photo(&photo.path) {
+                // Preserve the rating and tags from the database
+                photo.rating = existing_photo.rating;
+                photo.tags = existing_photo.tags;
+            }
+        }
+        
+        eprintln!("Ratings and tags loaded from database");
+        
+        Ok::<Vec<Photo>, String>(all_photos)
+    })
+    .await
+    .map_err(|e| format!("Multi-directory scan task failed: {}", e))??;
+    
+    // Save photos to database first, then auto-start color extraction
+    let photos_clone = photos.clone();
+    tokio::spawn(async move {
+        // Save photos to database
+        if let Err(e) = crate::repository::save_index(&photos_clone) {
+            eprintln!("Failed to save photos before color extraction: {}", e);
+            return;
+        }
+        
+        // Small delay to ensure database write completes
+        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        
+        // Now start color extraction
+        crate::commands::color_commands::auto_start_color_extraction(photos_clone, window_for_autostart).await;
+    });
+    
+    Ok(photos)
+}
+
+/// Scans all accessible drives/volumes on the system
+/// Skips system directories and handles permission errors gracefully
+/// Emits progress events with current drive/directory being scanned
+#[tauri::command]
+pub async fn scan_all_drives_command(window: Window) -> Result<Vec<Photo>, String> {
+    use rayon::prelude::*;
+    use std::collections::HashSet;
+    use std::path::PathBuf;
+    
+    // Clone window for auto-start task
+    let window_for_autostart = window.clone();
+    
+    // Spawn blocking task for I/O-intensive work
+    let photos = tokio::task::spawn_blocking(move || {
+        let mut all_image_paths = Vec::new();
+        let mut seen_paths = HashSet::new();
+        
+        // Get all drives/volumes based on platform
+        let drives = get_all_drives()?;
+        
+        eprintln!("Found {} accessible drives/volumes", drives.len());
+        
+        // Scan each drive
+        for (drive_idx, drive) in drives.iter().enumerate() {
+            eprintln!("Scanning drive {}/{}: {:?}", drive_idx + 1, drives.len(), drive);
+            
+            // Emit progress for current drive
+            let _ = window.emit("scan-progress", ScanProgress {
+                discovered: all_image_paths.len(),
+                processed: all_image_paths.len(),
+                current_path: format!("Scanning drive: {}", drive.display()),
+            });
+            
+            match scan_directory_with_exclusions(drive, &window) {
+                Ok(image_paths) => {
+                    // Deduplicate paths
+                    for path in image_paths {
+                        let path_str = path.to_string_lossy().to_string();
+                        if seen_paths.insert(path_str.clone()) {
+                            all_image_paths.push(path);
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Warning: Failed to scan drive {:?}: {}", drive, e);
+                    // Continue with other drives
+                }
+            }
+        }
+        
+        let total = all_image_paths.len();
+        eprintln!("Discovered {} unique images across all drives, extracting metadata...", total);
+        
+        // Emit initial discovery count
+        let _ = window.emit("scan-progress", ScanProgress {
+            discovered: total,
+            processed: 0,
+            current_path: String::new(),
+        });
+        
+        // Process in chunks for progressive loading
+        const CHUNK_SIZE: usize = 50;
+        let mut all_photos = Vec::new();
+        
+        for (chunk_idx, chunk) in all_image_paths.chunks(CHUNK_SIZE).enumerate() {
+            // Extract metadata in parallel for this chunk
+            let chunk_photos: Vec<Photo> = chunk
+                .par_iter()
+                .filter_map(|image_path| {
+                    match extract_metadata(image_path) {
+                        Ok(photo) => Some(photo),
+                        Err(e) => {
+                            eprintln!("Failed to extract metadata for {:?}: {}", image_path, e);
+                            None
+                        }
+                    }
+                })
+                .collect();
+            
+            // Emit photos from this chunk for progressive loading
+            for (i, photo) in chunk_photos.iter().enumerate() {
+                let _ = window.emit("photo-discovered", PhotoDiscovered {
+                    photo: photo.clone(),
+                    index: all_photos.len() + i,
+                    total,
+                });
+            }
+            
+            all_photos.extend(chunk_photos);
+            
+            // Emit progress
+            let progress = ScanProgress {
+                discovered: total,
+                processed: all_photos.len(),
+                current_path: format!("Processing chunk {}/{}", chunk_idx + 1, (total + CHUNK_SIZE - 1) / CHUNK_SIZE),
+            };
+            let _ = window.emit("scan-progress", progress);
+            
+            eprintln!("Processed chunk {}: {}/{} photos", chunk_idx + 1, all_photos.len(), total);
+        }
+        
+        eprintln!("Whole computer scan complete: {} photos discovered", all_photos.len());
+        
+        // Load existing ratings from database for these photos
+        eprintln!("Loading existing ratings from database...");
+        let db = match crate::database::Database::new() {
+            Ok(db) => db,
+            Err(e) => {
+                eprintln!("Warning: Failed to connect to database for ratings: {}", e);
+                return Ok::<Vec<Photo>, String>(all_photos);
+            }
+        };
+        
+        for photo in &mut all_photos {
+            if let Ok(Some(existing_photo)) = db.get_photo(&photo.path) {
+                // Preserve the rating and tags from the database
+                photo.rating = existing_photo.rating;
+                photo.tags = existing_photo.tags;
+            }
+        }
+        
+        eprintln!("Ratings and tags loaded from database");
+        
+        Ok::<Vec<Photo>, String>(all_photos)
+    })
+    .await
+    .map_err(|e| format!("Whole computer scan task failed: {}", e))??;
+    
+    // Save photos to database first, then auto-start color extraction
+    let photos_clone = photos.clone();
+    tokio::spawn(async move {
+        // Save photos to database
+        if let Err(e) = crate::repository::save_index(&photos_clone) {
+            eprintln!("Failed to save photos before color extraction: {}", e);
+            return;
+        }
+        
+        // Small delay to ensure database write completes
+        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        
+        // Now start color extraction
+        crate::commands::color_commands::auto_start_color_extraction(photos_clone, window_for_autostart).await;
+    });
+    
+    Ok(photos)
+}
+
+/// Gets all accessible drives/volumes based on platform
+fn get_all_drives() -> Result<Vec<PathBuf>, String> {
+    let mut drives = Vec::new();
+    
+    #[cfg(target_os = "windows")]
+    {
+        // On Windows, enumerate drive letters
+        for letter in b'A'..=b'Z' {
+            let drive = format!("{}:\\", letter as char);
+            let path = PathBuf::from(&drive);
+            if path.exists() {
+                drives.push(path);
+            }
+        }
+    }
+    
+    #[cfg(target_os = "macos")]
+    {
+        // On macOS, check /Volumes
+        let volumes = PathBuf::from("/Volumes");
+        if volumes.exists() {
+            if let Ok(entries) = std::fs::read_dir(&volumes) {
+                for entry in entries.flatten() {
+                    if entry.path().is_dir() {
+                        drives.push(entry.path());
+                    }
+                }
+            }
+        }
+        // Also include home directory
+        if let Some(home) = dirs::home_dir() {
+            drives.push(home);
+        }
+    }
+    
+    #[cfg(target_os = "linux")]
+    {
+        // On Linux, check /mnt and /media
+        for mount_point in &["/mnt", "/media"] {
+            let path = PathBuf::from(mount_point);
+            if path.exists() {
+                if let Ok(entries) = std::fs::read_dir(&path) {
+                    for entry in entries.flatten() {
+                        if entry.path().is_dir() {
+                            drives.push(entry.path());
+                        }
+                    }
+                }
+            }
+        }
+        // Also include home directory
+        if let Some(home) = dirs::home_dir() {
+            drives.push(home);
+        }
+    }
+    
+    if drives.is_empty() {
+        return Err("No accessible drives found".to_string());
+    }
+    
+    Ok(drives)
+}
+
+/// Scans a directory with system directory exclusions
+fn scan_directory_with_exclusions(
+    path: &PathBuf,
+    window: &Window,
+) -> Result<Vec<PathBuf>, String> {
+    use walkdir::WalkDir;
+    
+    let mut image_paths = Vec::new();
+    
+    for entry in WalkDir::new(path)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| !is_system_directory(e.path()))
+    {
+        match entry {
+            Ok(entry) => {
+                let path = entry.path();
+                if path.is_file() && is_supported_image(path) {
+                    image_paths.push(path.to_path_buf());
+                    
+                    // Emit progress every 100 files
+                    if image_paths.len() % 100 == 0 {
+                        let _ = window.emit("scan-progress", ScanProgress {
+                            discovered: image_paths.len(),
+                            processed: 0,
+                            current_path: path.to_string_lossy().to_string(),
+                        });
+                    }
+                }
+            }
+            Err(e) => {
+                // Log permission errors but continue scanning
+                eprintln!("Warning: Skipping inaccessible path: {}", e);
+            }
+        }
+    }
+    
+    Ok(image_paths)
+}
+
+/// Checks if a path is a system directory that should be excluded
+fn is_system_directory(path: &std::path::Path) -> bool {
+    let path_str = path.to_string_lossy().to_lowercase();
+    
+    // Exclude Picasera's own thumbnail cache directory
+    if let Ok(cache_dir) = crate::cache::get_cache_dir() {
+        if path.starts_with(&cache_dir) {
+            return true;
+        }
+    }
+    
+    #[cfg(target_os = "windows")]
+    {
+        // Windows system directories
+        let system_dirs = [
+            ":\\windows\\",
+            ":\\program files\\",
+            ":\\program files (x86)\\",
+            ":\\programdata\\",
+            ":\\$recycle.bin\\",
+            ":\\system volume information\\",
+            ":\\recovery\\",
+        ];
+        
+        for sys_dir in &system_dirs {
+            if path_str.contains(sys_dir) {
+                return true;
+            }
+        }
+    }
+    
+    #[cfg(target_os = "macos")]
+    {
+        // macOS system directories
+        let system_dirs = [
+            "/system/",
+            "/library/",
+            "/private/",
+            "/cores/",
+            "/dev/",
+            "/sbin/",
+            "/usr/",
+            "/bin/",
+            "/var/",
+        ];
+        
+        for sys_dir in &system_dirs {
+            if path_str.starts_with(sys_dir) {
+                return true;
+            }
+        }
+    }
+    
+    #[cfg(target_os = "linux")]
+    {
+        // Linux system directories
+        let system_dirs = [
+            "/sys/",
+            "/proc/",
+            "/dev/",
+            "/root/",
+            "/boot/",
+            "/etc/",
+            "/lib/",
+            "/lib64/",
+            "/sbin/",
+            "/usr/",
+            "/bin/",
+            "/var/",
+            "/tmp/",
+            "/run/",
+        ];
+        
+        for sys_dir in &system_dirs {
+            if path_str.starts_with(sys_dir) {
+                return true;
+            }
+        }
+    }
+    
+    false
+}
+
+/// Checks if a file has a supported image extension
+fn is_supported_image(path: &std::path::Path) -> bool {
+    const ALLOWED_EXTENSIONS: &[&str] = &[
+        "jpg", "jpeg", "png", "webp", "heic", "avif", "tiff", "tif", "bmp", "gif",
+        "cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2", "pef", "ptx",
+        "3fr", "iiq", "k25", "kdc", "mrw", "raw", "rwl", "x3f", "nrw", "srf", "sr2"
+    ];
+    
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ALLOWED_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
+        .unwrap_or(false)
+}

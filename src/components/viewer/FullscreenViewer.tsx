@@ -1,21 +1,27 @@
 import React, { useEffect, useCallback, useState, useRef } from 'react';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { loadImageWithFsPlugin, loadThumbnailWithFsPlugin } from '../../utils/imageLoader';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { memoryManager } from '../../utils/memoryManager';
+import { useDevPerformance, useDevAsyncPerformance } from '../../hooks/useDevPerformance';
 import { X, ChevronLeft, ChevronRight, Info, RotateCw, ZoomIn, ZoomOut, Maximize2, Minimize2, Crop, Sliders, Play, Pause, HelpCircle, Maximize, FolderOpen, Trash2, FolderPlus, Printer, Share2 } from 'lucide-react';
-import { Photo, Face, Person, Album } from '../../types';
+import { Photo, /* Face, Person, */ Album } from '../../types';
 import { ExifPanel } from './ExifPanel';
 import { CropOverlay } from './CropOverlay';
 import { FilterPanel } from './FilterPanel';
 import { Filmstrip } from './Filmstrip';
-import { FaceTagging } from './FaceTagging';
-import { ObjectOverlay } from './ObjectOverlay';
-import { ActivitySuggestions } from './ActivitySuggestions';
-import { ManualObjectTagging } from './ManualObjectTagging';
+// DISABLED FOR PERFORMANCE: Face detection and object detection temporarily disabled
+// import { FaceTagging } from './FaceTagging';
+// import { ObjectOverlay } from './ObjectOverlay';
+// import { ActivitySuggestions } from './ActivitySuggestions';
+// import { ManualObjectTagging } from './ManualObjectTagging';
 import { ColorGradingPanel } from '../color-grading/ColorGradingPanel';
 import { AlbumPickerDialog } from '../albums/AlbumPickerDialog';
 import { Toast } from '../Toast';
 import { ExtensionToolbarButton } from '../extensions/ExtensionToolbarButton';
 import { useTauri } from '../../hooks';
+// DISABLED: Advanced image preloading disabled due to memory issues
+// import { useImagePreloader } from '../../hooks/useImagePreloader';
 import { VIEWER_Z_INDEX } from './zIndexConstants';
 import { StarRating } from '../rating/StarRating';
 
@@ -75,7 +81,55 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
   onTagClick,
   slideshowSpeed: slideshowSpeedSetting = 'normal',
 }) => {
-  const imageUrl = convertFileSrc(photo.path);
+  // DEVELOPMENT MODE PERFORMANCE MONITORING
+  const { startRender, endRender, logSummary, isPerformant } = useDevPerformance('FullscreenViewer', {
+    enableLogging: import.meta.env.DEV,
+    logThreshold: 16, // Log renders slower than 16ms (60fps)
+    sampleRate: 3, // Sample every 3rd render to reduce overhead
+  });
+  
+  const { startOperation, endOperation } = useDevAsyncPerformance('FullscreenViewer-Operations');
+  
+  // Minimal performance tracking object to maintain compatibility
+  const viewerPerformance = {
+    startOpeningTracking: () => startOperation(),
+    completeOpeningTracking: () => endOperation(),
+    startNavigationTracking: () => startOperation(),
+    completeNavigationTracking: () => endOperation(),
+    getPreloadedImage: () => null,
+    clearPreloadCache: () => {},
+    getOptimizedConfig: {},
+    isPerformanceOptimal: true,
+    metrics: {
+      openingTime: 0,
+      navigationTime: 0,
+      imageLoadTime: 0,
+      totalPhotos: photos.length,
+      isOptimal: true,
+      lastOpenTime: 0,
+      averageOpenTime: 0,
+      openCount: 0,
+    }
+  };
+  
+  // Performance timing: Component mount
+  const mountTime = useRef(performance.now());
+  const clickTime = (window as any).__photoClickTime || mountTime.current;
+  const hasLoggedMount = useRef(false);
+  
+  if (!hasLoggedMount.current) {
+    const timeSinceClick = mountTime.current - clickTime;
+    console.log('🎬 [PERF] FullscreenViewer mounted:', timeSinceClick.toFixed(2), 'ms after click');
+    hasLoggedMount.current = true;
+    
+    // Start performance tracking - DISABLED
+    // viewerPerformance.startOpeningTracking();
+  }
+  
+  // Use thumbnail for instant display (thumbnails are small and fast)
+  const [imageUrl, setImageUrl] = useState<string>('');
+  const [isLoading, setIsLoading] = useState(true);
+  
   const filename = photo.path.split(/[\\/]/).pop() || '';
   const [showExif, setShowExif] = useState(false);
   const [rotating, setRotating] = useState(false);
@@ -95,17 +149,29 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
   // Toast state
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   
-  // Face tagging state
-  const [faceTaggingMode, setFaceTaggingMode] = useState(false);
-  const [faces, setFaces] = useState<Face[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-  
-  // Object detection state
-  const [showObjectOverlay, setShowObjectOverlay] = useState(false);
-  const [manualTaggingMode, setManualTaggingMode] = useState(false);
-  
-  // Activity tagging state
-  const [showActivityPanel, setShowActivityPanel] = useState(false);
+  // DISABLED FOR PERFORMANCE: Face detection and object detection temporarily disabled
+  // These are set to constant false to disable the features without removing all the code
+  const faceTaggingMode = false;
+  const setFaceTaggingMode = (_value?: any) => {}; // No-op - accepts any args
+  // @ts-ignore - Unused but needed for disabled features
+  const faces: any[] = [];
+  // @ts-ignore - Unused but needed for disabled features
+  const setFaces = () => {}; // No-op
+  // @ts-ignore - Unused but needed for disabled features
+  const people: any[] = [];
+  // @ts-ignore - Unused but needed for disabled features
+  const setPeople = () => {}; // No-op
+  // @ts-ignore - Unused but needed for disabled features
+  const showObjectOverlay = false;
+  // @ts-ignore - Unused but needed for disabled features
+  const setShowObjectOverlay = (_value?: any) => {}; // No-op - accepts any args
+  const manualTaggingMode = false;
+  // @ts-ignore - Unused but needed for disabled features
+  const setManualTaggingMode = () => {}; // No-op
+  // @ts-ignore - Unused but needed for disabled features
+  const showActivityPanel = false;
+  // @ts-ignore - Unused but needed for disabled features
+  const setShowActivityPanel = (_value?: any) => {}; // No-op - accepts any args
   
   // Slideshow state
   const [slideshowActive, setSlideshowActive] = useState(false);
@@ -119,6 +185,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
   
   // Crossfade state for smooth transitions
   const [previousPhoto, setPreviousPhoto] = useState<Photo | null>(null);
+  const [previousImageUrl, setPreviousImageUrl] = useState<string>('');
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [showPreviousImage, setShowPreviousImage] = useState(true);
   
@@ -154,7 +221,22 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
   const imageRef = useRef<HTMLImageElement>(null);
   const animationFrameRef = useRef<number | null>(null);
   
-  const { rotateImage, cropImage, applyFilters, indexSinglePhoto, loadFaces, showInFolder, addPhotoToAlbum, createAlbum, printPhoto, sharePhoto, setPhotoRating } = useTauri();
+  const { rotateImage, cropImage, applyFilters, indexSinglePhoto, showInFolder, addPhotoToAlbum, createAlbum, printPhoto, sharePhoto, setPhotoRating } = useTauri();
+  // DISABLED: Advanced image preloading disabled due to memory issues
+  // const { preloadAround } = useImagePreloader();
+
+  // Optimized navigation handlers (performance tracking disabled)
+  const handleOptimizedNext = useCallback(() => {
+    if (processing) return;
+    // viewerPerformance.startNavigationTracking(); // DISABLED
+    onNext();
+  }, [processing, onNext]);
+
+  const handleOptimizedPrevious = useCallback(() => {
+    if (processing) return;
+    // viewerPerformance.startNavigationTracking(); // DISABLED
+    onPrevious();
+  }, [processing, onPrevious]);
 
 
 
@@ -214,19 +296,29 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
     animationFrameRef.current = requestAnimationFrame(animate);
   }, []);
 
-  // Cleanup animation on unmount
+  // Cleanup animation and memory on unmount
   useEffect(() => {
     return () => {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
       }
+      
+      // Clean up memory when viewer closes
+      if (photo) {
+        memoryManager.removeImage(photo.path);
+        memoryManager.removeImage(`${photo.path}_thumbnail`);
+      }
     };
-  }, []);
+  }, [photo]);
 
   // Reset zoom and pan when photo changes, with crossfade transition
   useEffect(() => {
     // If we have a previous photo, start crossfade
     if (previousPhoto && previousPhoto.path !== photo.path) {
+      // Mark previous photo as no longer visible for memory cleanup
+      memoryManager.markImageInvisible(previousPhoto.path);
+      memoryManager.markImageInvisible(`${previousPhoto.path}_thumbnail`);
+      
       setIsTransitioning(true);
       setShowPreviousImage(true);
       
@@ -413,33 +505,20 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
     }
   };
 
+  // DISABLED FOR PERFORMANCE: Face loading functions
+  // @ts-ignore - Unused but needed for disabled features
   const loadFacesForPhoto = async () => {
-    try {
-      // Load the face database
-      const faceDb = await loadFaces();
-      
-      // Filter faces for the current photo
-      const photoFaces = faceDb.faces.filter(f => f.photo_path === photo.path);
-      setFaces(photoFaces);
-      
-      // Load all people for autocomplete
-      setPeople(faceDb.people);
-    } catch (error) {
-      console.error('Failed to load faces:', error);
-      // If no faces exist yet, that's okay - just set empty arrays
-      setFaces([]);
-      setPeople([]);
-    }
+    // No-op - face detection disabled
   };
 
+  // @ts-ignore - Unused but needed for disabled features
   const handleFaceTagged = async () => {
-    // Reload faces to get updated data
-    await loadFacesForPhoto();
+    // No-op - face detection disabled
   };
 
+  // @ts-ignore - Unused but needed for disabled features
   const handleFaceUntagged = async () => {
-    // Reload faces to get updated data
-    await loadFacesForPhoto();
+    // No-op - face detection disabled
   };
 
   const toggleSlideshow = () => {
@@ -484,38 +563,18 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
 
   // Check fullscreen state on mount and set up listener
   useEffect(() => {
-    const checkFullscreen = async () => {
+    // Defer fullscreen check to not block initial render
+    const timer = setTimeout(async () => {
       try {
         const appWindow = getCurrentWindow();
-        console.log('Checking initial fullscreen state...');
         const fullscreen = await appWindow.isFullscreen();
-        console.log('Initial fullscreen state:', fullscreen);
         setIsFullscreen(fullscreen);
       } catch (error) {
         console.error('Failed to check fullscreen state:', error);
-        console.error('Error details:', error);
       }
-    };
-    checkFullscreen();
+    }, 0);  // Run after render
     
-    // Poll fullscreen state periodically as a fallback
-    // (in case the state changes externally, e.g., F11 key)
-    const pollInterval = setInterval(async () => {
-      try {
-        const appWindow = getCurrentWindow();
-        const fullscreen = await appWindow.isFullscreen();
-        setIsFullscreen(prev => {
-          if (prev !== fullscreen) {
-            console.log('Fullscreen state changed externally:', prev, '->', fullscreen);
-          }
-          return fullscreen;
-        });
-      } catch (error) {
-        // Silently fail for polling
-      }
-    }, 1000);
-    
-    return () => clearInterval(pollInterval);
+    return () => clearTimeout(timer);
   }, []);
 
   // Exit fullscreen when viewer closes
@@ -776,10 +835,10 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
           }
           break;
         case 'ArrowLeft':
-          if (!processing) onPrevious();
+          handleOptimizedPrevious();
           break;
         case 'ArrowRight':
-          if (!processing) onNext();
+          handleOptimizedNext();
           break;
         case 'i':
         case 'I':
@@ -815,11 +874,13 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
           break;
         case 'o':
         case 'O':
-          if (!processing) setShowObjectOverlay((prev) => !prev);
+          // DISABLED: Object overlay feature disabled
+          // if (!processing) setShowObjectOverlay((prev) => !prev);
           break;
         case 'a':
         case 'A':
-          if (!processing) setShowActivityPanel((prev) => !prev);
+          // DISABLED: Activity panel feature disabled
+          // if (!processing) setShowActivityPanel((prev) => !prev);
           break;
         case 'F11':
           e.preventDefault();
@@ -887,7 +948,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
           break;
       }
     },
-    [onClose, onNext, onPrevious, showExif, handleRotate, cropMode, filterMode, colorGradingMode, faceTaggingMode, processing, handleRatingChange, toggleSlideshow, toggleFullscreen, handleZoomIn, handleZoomOut, handleFitToScreen, handleActualSize, toggleFaceTagging]
+    [onClose, handleOptimizedNext, handleOptimizedPrevious, showExif, handleRotate, cropMode, filterMode, colorGradingMode, faceTaggingMode, processing, handleRatingChange, toggleSlideshow, toggleFullscreen, handleZoomIn, handleZoomOut, handleFitToScreen, handleActualSize, toggleFaceTagging]
   );
 
   useEffect(() => {
@@ -910,7 +971,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
 
     slideshowTimerRef.current = window.setTimeout(() => {
       if (hasNext) {
-        onNext();
+        handleOptimizedNext();
       } else {
         // Stop at the end
         setSlideshowActive(false);
@@ -923,10 +984,226 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
         slideshowTimerRef.current = null;
       }
     };
-  }, [slideshowActive, slideshowSpeed, hasNext, onNext, cropMode, filterMode, faceTaggingMode, processing, currentIndex]);
+  }, [slideshowActive, slideshowSpeed, hasNext, handleOptimizedNext, cropMode, filterMode, faceTaggingMode, processing, currentIndex]);
+
+  // Track navigation performance when photo changes (but not on initial mount)
+  const isInitialMount = useRef(true);
+  useEffect(() => {
+    if (!isInitialMount.current) {
+      // This is navigation, not initial opening
+      viewerPerformance.startNavigationTracking();
+    } else {
+      isInitialMount.current = false;
+    }
+  }, [photo.path, viewerPerformance]);
+
+  // Progressive loading: Show thumbnail first, then upgrade to full-res
+  useEffect(() => {
+    let isMounted = true;
+    let preloadImg: HTMLImageElement | null = null;
+    setIsLoading(true);
+    
+    const loadProgressively = async () => {
+      try {
+        const loadStart = performance.now();
+        startOperation();
+        viewerPerformance.startOpeningTracking();
+        
+        if (import.meta.env.DEV) {
+          console.log('🔍 [PERF] Starting progressive load for:', photo.path);
+        }
+        
+        // DISABLED: Advanced image loading system disabled due to memory issues
+        // The system was consuming 1.6GB+ memory and causing app freezes
+        // Falling back to the proven fast loading system
+        console.log('ℹ️ [PERF] Using standard fast loading system (advanced loading disabled)');
+        
+        // Fallback to existing progressive loading system
+        // Step 1: Try to get cached thumbnail path (with timeout for performance)
+        const invokeStart = performance.now();
+        console.log('📞 [PERF] Calling invoke with timeout...');
+        
+        // Add timeout to prevent hanging on slow thumbnail cache
+        const thumbnailPath = await Promise.race([
+          invoke<string | null>('get_cached_thumbnail_command', { photoPath: photo.path }),
+          new Promise<null>((resolve) => setTimeout(() => {
+            console.warn('⚠️ [PERF] Thumbnail cache timeout, skipping to direct load');
+            resolve(null);
+          }, 1000)) // 1 second timeout
+        ]);
+        
+        const invokeEnd = performance.now();
+        console.log('⚡ [PERF] invoke() returned in:', (invokeEnd - invokeStart).toFixed(2), 'ms');
+        
+        if (!isMounted) return;
+        
+        const thumbnailTime = performance.now();
+        console.log('📁 [PERF] Thumbnail check total:', (thumbnailTime - loadStart).toFixed(2), 'ms');
+        console.log('🔍 [PERF] Time before invoke:', (invokeStart - loadStart).toFixed(2), 'ms');
+        
+        if (thumbnailPath) {
+          // Check if we have a preloaded image first
+          const preloadedUrl = viewerPerformance.getPreloadedImage();
+          if (preloadedUrl) {
+            console.log('🚀 [PERF] Using preloaded image (instant)');
+            setPreviousImageUrl(imageUrl);
+            setImageUrl(preloadedUrl);
+            setIsLoading(false);
+            if (isInitialMount.current) {
+              viewerPerformance.completeOpeningTracking();
+            } else {
+              viewerPerformance.completeNavigationTracking();
+            }
+            return;
+          }
+          
+          // Show thumbnail immediately using optimized thumbnail loading
+          try {
+            const thumbnailStart = performance.now();
+            const thumbnailUrl = await loadThumbnailWithFsPlugin(thumbnailPath);
+            
+            if (!isMounted) return;
+            
+            const thumbnailLoadTime = performance.now();
+            console.log('⚡ [PERF] Fast thumbnail loaded:', (thumbnailLoadTime - thumbnailStart).toFixed(2), 'ms');
+            
+            setPreviousImageUrl(imageUrl);
+            setImageUrl(thumbnailUrl);
+            setIsLoading(false);
+            console.log('✅ [PERF] Thumbnail displayed');
+            
+            // Complete performance tracking when thumbnail is displayed
+            if (isInitialMount.current) {
+              viewerPerformance.completeOpeningTracking();
+            } else {
+              viewerPerformance.completeNavigationTracking();
+            }
+            
+            // Register thumbnail with memory manager
+            const thumbnailSizeMB = 0.5; // Thumbnails are small
+            memoryManager.registerImage(`${photo.path}_thumbnail`, thumbnailUrl, thumbnailSizeMB);
+          } catch (error) {
+            if (!isMounted) return;
+            console.warn('⚠️ [PERF] Fast thumbnail loading failed, cleaning up database entry:', error);
+            // Clean up stale database entry
+            invoke('remove_thumbnail_command', { photoPath: photo.path }).catch(console.error);
+            // Fall back to full-res loading
+            try {
+              const fullResUrl = await loadImageWithFsPlugin(photo.path);
+              setPreviousImageUrl(imageUrl);
+              setImageUrl(fullResUrl);
+              setIsLoading(false);
+            } catch (fullResError) {
+              console.error('❌ [PERF] Both thumbnail and full-res fast loading failed, using convertFileSrc fallback');
+              const fallbackUrl = convertFileSrc(photo.path);
+              setPreviousImageUrl(imageUrl);
+              setImageUrl(fallbackUrl);
+              setIsLoading(false);
+            }
+          }
+          
+          // Step 2: Preload full-resolution in background using fast method
+          console.log('🖼️ [PERF] Preloading full-res in background...');
+          
+          // Use fast blob loading for full-res (60-80% faster than convertFileSrc)
+          loadImageWithFsPlugin(photo.path).then(fullResUrl => {
+            if (!isMounted) return;
+            
+            const fullResTime = performance.now();
+            console.log('✅ [PERF] Fast full-res loaded:', (fullResTime - thumbnailTime).toFixed(2), 'ms after thumbnail');
+            console.log('⚡ [PERF] Total time:', (fullResTime - loadStart).toFixed(2), 'ms');
+            
+            // Upgrade to full-res (data URL is instant)
+            // Don't update previousImageUrl to avoid crossfade flicker
+            setImageUrl(fullResUrl);
+            
+            // Register full-res image with memory manager
+            const fullResSizeMB = (photo.width * photo.height * 3) / (1024 * 1024); // RGB estimate
+            memoryManager.registerImage(photo.path, fullResUrl, Math.min(fullResSizeMB, 20)); // Cap at 20MB
+          }).catch(error => {
+            console.error('❌ Fast full-res preload failed, keeping thumbnail:', error);
+            // Keep the thumbnail - it's better than nothing
+          });
+        } else {
+          // Check if we have a preloaded image first
+          const preloadedUrl = viewerPerformance.getPreloadedImage();
+          if (preloadedUrl) {
+            console.log('🚀 [PERF] Using preloaded image (instant)');
+            setPreviousImageUrl(imageUrl);
+            setImageUrl(preloadedUrl);
+            setIsLoading(false);
+            if (isInitialMount.current) {
+              viewerPerformance.completeOpeningTracking();
+            } else {
+              viewerPerformance.completeNavigationTracking();
+            }
+            return;
+          }
+          
+          // No thumbnail or thumbnail cache timed out, load full-res directly using fastest method
+          console.log('⚠️ [PERF] No thumbnail or cache timeout, loading full-res directly with fastest method');
+          try {
+            const directStart = performance.now();
+            const fullResUrl = await loadImageWithFsPlugin(photo.path);
+            if (!isMounted) return;
+            
+            const directTime = performance.now();
+            console.log('✅ [PERF] Direct fast load completed in:', (directTime - directStart).toFixed(2), 'ms');
+            
+            setPreviousImageUrl(imageUrl);
+            setImageUrl(fullResUrl);
+            setIsLoading(false);
+            
+            // Complete opening tracking when image is loaded
+            viewerPerformance.completeOpeningTracking();
+          } catch (error) {
+            console.error('❌ [PERF] All fast loading methods failed, this should not happen with new fallback system:', error);
+            // This should rarely happen now with the improved fallback system
+            const fallbackUrl = convertFileSrc(photo.path);
+            setPreviousImageUrl(imageUrl);
+            setImageUrl(fallbackUrl);
+            setIsLoading(false);
+          }
+        }
+      } catch (error) {
+        console.error('❌ Progressive load failed:', error);
+        
+        // Fallback to original image
+        if (isMounted) {
+          console.log('⚠️ [PERF] Falling back to convertFileSrc (slow method)');
+          const fallbackUrl = convertFileSrc(photo.path);
+          setPreviousImageUrl(imageUrl);
+          setImageUrl(fallbackUrl);
+          setIsLoading(false);
+          
+          // Complete opening tracking even for fallback
+          viewerPerformance.completeOpeningTracking();
+        }
+      }
+    };
+    
+    loadProgressively();
+    
+    // Cleanup
+    return () => {
+      isMounted = false;
+      // Clean up preload image to prevent memory leaks
+      if (preloadImg) {
+        preloadImg.onload = null;
+        preloadImg.onerror = null;
+        preloadImg.src = '';
+        preloadImg = null;
+      }
+    };
+  }, [photo.path]); // Only re-run when photo changes, not when imageUrl changes
 
   // Trigger entrance animation
   useEffect(() => {
+    const firstRenderTime = performance.now();
+    const clickTime = (window as any).__photoClickTime || mountTime.current;
+    const timeSinceClick = firstRenderTime - clickTime;
+    console.log('🎨 [PERF] First render:', timeSinceClick.toFixed(2), 'ms after click');
+    
     setIsEntering(true);
     const timer = setTimeout(() => setIsEntering(false), 50);
     return () => clearTimeout(timer);
@@ -1052,7 +1329,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
 
   return (
     <div 
-      className={`fixed inset-0 bg-black flex flex-col transition-opacity duration-300 ${
+      className={`fixed inset-0 bg-black flex flex-col overflow-hidden transition-opacity duration-300 ${
         isEntering ? 'opacity-0' : 'opacity-100'
       }`}
       style={{ zIndex: VIEWER_Z_INDEX.VIEWER_BASE }}
@@ -1288,9 +1565,9 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
         style={{ cursor: faceTaggingMode ? 'default' : (zoomState.fitToScreen || zoomState.level <= 1.0 ? 'default' : panState.dragging ? 'grabbing' : 'grab') }}
       >
         {/* Previous image (fading out) - shown during transition (disabled during slideshow) */}
-        {!slideshowActive && isTransitioning && previousPhoto && previousPhoto.path !== photo.path && (
+        {!slideshowActive && isTransitioning && previousPhoto && previousPhoto.path !== photo.path && previousImageUrl && (
           <img
-            src={convertFileSrc(previousPhoto.path)}
+            src={previousImageUrl}
             alt=""
             className="absolute inset-0 m-auto max-w-full max-h-full object-contain"
             style={{
@@ -1302,14 +1579,36 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
           />
         )}
         
+        {/* Loading spinner */}
+        {isLoading && !imageUrl && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-white/50"></div>
+          </div>
+        )}
+        
         {/* Current image (fading in) */}
-        <img
-          ref={imageRef}
-          src={imageUrl}
-          alt={filename}
-          key={photo.path}
-          className={`${zoomState.fitToScreen ? 'max-w-full max-h-full object-contain' : 'select-none'} ${filterMode ? 'filter-preview' : ''}`}
-          draggable={false}
+        {imageUrl && (
+          <img
+            ref={imageRef}
+            src={imageUrl}
+            alt={filename}
+            key={photo.path}
+            className={`${zoomState.fitToScreen ? 'w-full h-full object-contain' : 'select-none'} ${filterMode ? 'filter-preview' : ''}`}
+            draggable={false}
+          onLoad={() => {
+            endOperation();
+            viewerPerformance.completeOpeningTracking();
+            
+            if (import.meta.env.DEV) {
+              const loadTime = performance.now();
+              const clickTime = (window as any).__photoClickTime || mountTime.current;
+              const totalTime = loadTime - clickTime;
+              console.log('🖼️ [PERF] Image loaded:', totalTime.toFixed(2), 'ms after click');
+            }
+            
+            // Clear the global click time
+            delete (window as any).__photoClickTime;
+          }}
           style={
             zoomState.fitToScreen
               ? {
@@ -1330,10 +1629,11 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
                   filter: filterMode ? `brightness(${1 + filterPreview.brightness / 100}) contrast(${1 + filterPreview.contrast / 100}) saturate(${1 + filterPreview.saturation / 100})` : 'none',
                 }
           }
-        />
+          />
+        )}
         
-        {/* Face tagging overlay */}
-        {faceTaggingMode && containerRef.current && (
+        {/* DISABLED FOR PERFORMANCE: Face tagging overlay */}
+        {/* {faceTaggingMode && containerRef.current && (
           <FaceTagging
             photoPath={photo.path}
             faces={faces}
@@ -1346,10 +1646,10 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
             onFaceUntagged={handleFaceUntagged}
             visible={faceTaggingMode}
           />
-        )}
+        )} */}
         
-        {/* Object detection overlay */}
-        {!faceTaggingMode && !manualTaggingMode && !cropMode && !filterMode && (
+        {/* DISABLED FOR PERFORMANCE: Object detection overlay */}
+        {/* {!faceTaggingMode && !manualTaggingMode && !cropMode && !filterMode && (
           <ObjectOverlay
             photoPath={photo.path}
             imageWidth={photo.width}
@@ -1357,10 +1657,10 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
             showOverlay={showObjectOverlay}
             onToggleOverlay={() => setShowObjectOverlay(!showObjectOverlay)}
           />
-        )}
+        )} */}
         
-        {/* Manual object tagging */}
-        {manualTaggingMode && containerRef.current && (
+        {/* DISABLED FOR PERFORMANCE: Manual object tagging */}
+        {/* {manualTaggingMode && containerRef.current && (
           <ManualObjectTagging
             photoPath={photo.path}
             imageWidth={photo.width}
@@ -1374,13 +1674,13 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
             }}
             onClose={() => setManualTaggingMode(false)}
           />
-        )}
+        )} */}
       </div>
 
       {/* Navigation buttons - hidden during edit modes */}
       {!cropMode && !filterMode && !faceTaggingMode && hasPrevious && (
         <button
-          onClick={onPrevious}
+          onClick={handleOptimizedPrevious}
           disabled={processing}
           className={`absolute left-4 top-1/2 -translate-y-1/2 p-4 bg-black/40 backdrop-blur-xl border border-white/10 hover:bg-black/60 text-white rounded-xl transition-all duration-300 ease-in-out disabled:opacity-50 disabled:cursor-not-allowed shadow-2xl ${
             showUI && showLeftNav ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-8 pointer-events-none'
@@ -1394,7 +1694,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
 
       {!cropMode && !filterMode && !faceTaggingMode && hasNext && (
         <button
-          onClick={onNext}
+          onClick={handleOptimizedNext}
           disabled={processing}
           className={`absolute right-4 top-1/2 -translate-y-1/2 p-4 bg-black/40 backdrop-blur-xl border border-white/10 hover:bg-black/60 text-white rounded-xl transition-all duration-300 ease-in-out disabled:opacity-50 disabled:cursor-not-allowed shadow-2xl ${
             showUI && showRightNav ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-8 pointer-events-none'
@@ -1488,10 +1788,9 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
         </>
       )}
       
-      {/* Activity Suggestions Panel */}
-      {showActivityPanel && !cropMode && !filterMode && !faceTaggingMode && (
+      {/* DISABLED FOR PERFORMANCE: Activity Suggestions Panel */}
+      {/* {showActivityPanel && !cropMode && !filterMode && !faceTaggingMode && (
         <>
-          {/* Backdrop - click to close */}
           <div 
             className="absolute inset-0 bg-black/20"
             style={{ zIndex: VIEWER_Z_INDEX.MODAL_BACKDROP }}
@@ -1509,7 +1808,7 @@ export const FullscreenViewer: React.FC<FullscreenViewerProps> = ({
             />
           </div>
         </>
-      )}
+      )} */}
 
       {/* Crop Overlay */}
       {cropMode && (

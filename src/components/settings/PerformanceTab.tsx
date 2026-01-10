@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { HardDrive, RefreshCw, Trash2, Database as DatabaseIcon } from 'lucide-react';
+import { HardDrive, RefreshCw, Trash2, Database as DatabaseIcon, Zap } from 'lucide-react';
 import { useAppStore } from '../../stores/appStore';
 import { useTauri } from '../../hooks';
 import { AppSettings } from '../../types';
 import { ToastType } from '../Toast';
 import { ask, message } from '@tauri-apps/plugin-dialog';
+import { ImageLoadingPerformanceSection } from './ImageLoadingPerformanceSection';
 
 interface PerformanceTabProps {
   onToast: (message: string, type: ToastType) => void;
@@ -235,6 +236,17 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({ onToast }) => {
               ⚠️ Warning: This action cannot be undone. You will need to re-scan your photo directory after clearing.
             </p>
           </div>
+        </div>
+      </section>
+
+      {/* Image Loading Performance */}
+      <section>
+        <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+          <Zap className="w-5 h-5" />
+          Image Loading Performance
+        </h3>
+        <div className="bg-gray-800 rounded-lg p-4">
+          <ImageLoadingPerformanceSection onToast={onToast} />
         </div>
       </section>
 

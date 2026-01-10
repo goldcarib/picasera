@@ -80,46 +80,11 @@ CREATE TABLE IF NOT EXISTS album_photos (
     FOREIGN KEY (photo_path) REFERENCES photos(path) ON DELETE CASCADE
 );
 
--- People (for face tagging)
-CREATE TABLE IF NOT EXISTS people (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE,
-    face_count INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
-
--- Face detections
-CREATE TABLE IF NOT EXISTS face_detections (
-    id TEXT PRIMARY KEY,
-    photo_path TEXT NOT NULL,
-    bbox_x REAL NOT NULL,
-    bbox_y REAL NOT NULL,
-    bbox_width REAL NOT NULL CHECK(bbox_width > 0),
-    bbox_height REAL NOT NULL CHECK(bbox_height > 0),
-    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
-    embedding BLOB,
-    person_id TEXT,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (photo_path) REFERENCES photos(path) ON DELETE CASCADE,
-    FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE SET NULL
-);
-
--- Object detections
-CREATE TABLE IF NOT EXISTS object_detections (
-    id TEXT PRIMARY KEY,
-    photo_path TEXT NOT NULL,
-    class_name TEXT NOT NULL,
-    class_id INTEGER NOT NULL,
-    bbox_x REAL NOT NULL,
-    bbox_y REAL NOT NULL,
-    bbox_width REAL NOT NULL CHECK(bbox_width > 0),
-    bbox_height REAL NOT NULL CHECK(bbox_height > 0),
-    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
-    is_manual BOOLEAN NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (photo_path) REFERENCES photos(path) ON DELETE CASCADE
-);
+-- REMOVED: Face and object detection tables (unused AI features)
+-- These tables have been removed to reduce database complexity:
+-- - people (for face tagging)
+-- - face_detections 
+-- - object_detections
 
 -- Activity tags
 CREATE TABLE IF NOT EXISTS activity_tags (
@@ -183,23 +148,7 @@ CREATE INDEX IF NOT EXISTS idx_album_photos_album ON album_photos(album_id);
 CREATE INDEX IF NOT EXISTS idx_album_photos_photo ON album_photos(photo_path);
 CREATE INDEX IF NOT EXISTS idx_album_photos_added ON album_photos(added_at DESC);
 
--- People indexes (person queries)
-CREATE INDEX IF NOT EXISTS idx_people_name ON people(name);
-CREATE INDEX IF NOT EXISTS idx_people_face_count ON people(face_count DESC);
-
--- Face detection indexes (face queries and person lookups)
-CREATE INDEX IF NOT EXISTS idx_faces_photo ON face_detections(photo_path);
-CREATE INDEX IF NOT EXISTS idx_faces_person ON face_detections(person_id);
-CREATE INDEX IF NOT EXISTS idx_faces_confidence ON face_detections(confidence DESC);
-CREATE INDEX IF NOT EXISTS idx_faces_person_confidence ON face_detections(person_id, confidence DESC);
-
--- Object detection indexes (object filtering and class queries)
-CREATE INDEX IF NOT EXISTS idx_objects_photo ON object_detections(photo_path);
-CREATE INDEX IF NOT EXISTS idx_objects_class ON object_detections(class_name);
-CREATE INDEX IF NOT EXISTS idx_objects_class_id ON object_detections(class_id);
-CREATE INDEX IF NOT EXISTS idx_objects_manual ON object_detections(is_manual);
-CREATE INDEX IF NOT EXISTS idx_objects_confidence ON object_detections(confidence DESC);
-CREATE INDEX IF NOT EXISTS idx_objects_class_confidence ON object_detections(class_name, confidence DESC);
+-- REMOVED: Face and object detection indexes (unused AI features)
 
 -- Activity tag indexes (activity filtering)
 CREATE INDEX IF NOT EXISTS idx_activities_photo ON activity_tags(photo_path);

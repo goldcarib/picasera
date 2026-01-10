@@ -156,18 +156,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           onExtractColors={handleExtractColors}
         />
 
-        {/* Person filter */}
-        <PersonFilter
-          selectedPeople={personFilter}
-          onPeopleSelect={onPersonFilterChange}
-        />
-
-        {/* Activity filter */}
-        <ActivityFilter
-          selectedActivities={activityFilter}
-          onSelectionChange={onActivityFilterChange}
-          onApplyFilter={onActivityFilterChange}
-        />
+        {/* REMOVED: Person and Activity filters (unused AI features) */}
+        {/* <PersonFilter /> */}
+        {/* <ActivityFilter /> */}
 
         {/* Aspect ratio filter */}
         <AspectRatioFilter

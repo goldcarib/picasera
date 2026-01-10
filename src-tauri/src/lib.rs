@@ -13,12 +13,13 @@ mod embedded_thumbnail;
 mod color_extractor;
 mod geocoder;
 mod location_extractor;
-pub mod face_detector;
-mod face_detection_worker;
-pub mod object_detector;
-pub mod object_database;
-mod object_detection_worker;
-pub mod semantic_groups;
+// REMOVED: Face and object detection modules (unused AI features)
+// pub mod face_detector;
+// mod face_detection_worker;
+// pub mod object_detector;
+// pub mod object_database;
+// mod object_detection_worker;
+// pub mod semantic_groups;
 pub mod database;
 pub mod migration;
 pub mod credential_store;
@@ -51,9 +52,12 @@ pub mod backup_manager;
 pub mod backup_worker;
 pub mod bandwidth_limiter;
 pub mod network_monitor;
-pub mod model_downloader;
+// REMOVED: Model downloader (unused AI feature)
+// pub mod model_downloader;
 pub mod color_extraction_worker;
 pub mod color_grading;
+mod file_watcher;
+pub mod advanced_image_loading;
 
 use tauri::{Emitter, Manager};
 
@@ -88,12 +92,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .manage(commands::ThumbnailServiceState {
             service: std::sync::Mutex::new(None),
         })
-        .manage(commands::object_commands::ObjectDetectionWorkerState {
-            worker: std::sync::Mutex::new(None),
-        })
+        // REMOVED: Object detection worker state (unused AI feature)
+        // .manage(commands::object_commands::ObjectDetectionWorkerState {
+        //     worker: std::sync::Mutex::new(None),
+        // })
         .manage(commands::backup_commands::BackupManagerState(
             std::sync::Arc::new(tokio::sync::Mutex::new(backup_manager::BackupManager::new()))
         ))
@@ -121,6 +127,10 @@ pub fn run() {
         .manage(commands::extension_commands::ExtensionManagerState(
             std::sync::Mutex::new(None)
         ))
+        .manage(commands::file_watcher_commands::FileWatcherState {
+            watcher: std::sync::Mutex::new(None),
+        })
+
         .setup(|app| {
             // Handle file opening from command line arguments (for "Open With" functionality)
             let args: Vec<String> = std::env::args().collect();
@@ -174,17 +184,17 @@ pub fn run() {
                 }
             }
             
-            // Clean up partial model downloads from previous session
-            match model_downloader::ModelDownloader::new() {
-                Ok(downloader) => {
-                    if let Err(e) = downloader.cleanup_partial_downloads() {
-                        eprintln!("Failed to cleanup partial model downloads: {}", e);
-                    }
-                }
-                Err(e) => {
-                    eprintln!("Failed to initialize model downloader: {}", e);
-                }
-            }
+            // REMOVED: Model downloader cleanup (unused AI feature)
+            // match model_downloader::ModelDownloader::new() {
+            //     Ok(downloader) => {
+            //         if let Err(e) = downloader.cleanup_partial_downloads() {
+            //             eprintln!("Failed to cleanup partial model downloads: {}", e);
+            //         }
+            //     }
+            //     Err(e) => {
+            //         eprintln!("Failed to initialize model downloader: {}", e);
+            //     }
+            // }
             
             // Note: Cache size check removed from startup for faster loading
             // It will run on-demand when needed
@@ -192,9 +202,16 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             greet,
-            commands::scan_directory_command,
             commands::scan_directory_with_albums_command,
+            commands::get_system_folders_command,
+            commands::scan_multiple_directories_command,
+            commands::scan_all_drives_command,
+            commands::start_scan_command,
+            commands::cancel_scan_command,
+            commands::get_scan_status,
+            commands::start_incremental_scan_command,
             commands::index_single_photo_command,
+            commands::extract_exif_command,
             commands::delete_photo_command,
             commands::show_in_folder_command,
             share_windows::share_photo_windows,
@@ -215,6 +232,7 @@ pub fn run() {
             commands::batch_generate_thumbnails_command,
             commands::remove_thumbnail_command,
             commands::batch_remove_thumbnails_command,
+            commands::batch_check_thumbnails_command,
             commands::rotate_image_command,
             commands::crop_image_command,
             commands::apply_filters_command,
@@ -243,46 +261,48 @@ pub fn run() {
             commands::get_database_stats,
             commands::get_database_path,
             commands::is_using_sqlite,
-            commands::detect_faces,
-            commands::save_faces,
-            commands::load_faces,
-            commands::start_face_detection_batch,
-            commands::pause_face_detection_batch,
-            commands::resume_face_detection_batch,
-            commands::stop_face_detection_batch,
-            commands::get_face_detection_status,
-            commands::get_face_detection_stats,
-            commands::tag_face,
-            commands::get_all_people,
-            commands::get_faces_by_person,
-            commands::remove_face_tag,
-            commands::delete_person,
-            commands::get_similar_faces,
-            commands::object_commands::detect_objects,
-            commands::object_commands::get_object_classes,
-            commands::object_commands::is_object_detection_available,
-            commands::object_commands::save_detections,
-            commands::object_commands::load_detections,
-            commands::object_commands::get_detected_classes,
-            commands::object_commands::filter_photos_by_objects,
-            commands::object_commands::get_object_class_counts,
-            commands::object_commands::remove_detections,
-            commands::object_commands::add_manual_object_tag,
-            commands::object_commands::remove_object_tag,
-            commands::object_commands::start_object_detection_batch,
-            commands::object_commands::pause_object_detection_batch,
-            commands::object_commands::resume_object_detection_batch,
-            commands::object_commands::stop_object_detection_batch,
-            commands::object_commands::get_object_detection_status,
-            commands::object_commands::search_objects_semantic,
-            commands::object_commands::get_semantic_groups,
-            commands::object_commands::get_semantic_group_classes,
-            commands::object_commands::suggest_activities_for_photo,
-            commands::object_commands::get_activity_tags_for_photo,
-            commands::object_commands::add_activity_tag,
-            commands::object_commands::remove_activity_tag,
-            commands::object_commands::reject_activity_suggestion,
-            commands::object_commands::get_activity_counts,
+            // REMOVED: Face detection commands (unused AI features)
+            // commands::detect_faces,
+            // commands::save_faces,
+            // commands::load_faces,
+            // commands::start_face_detection_batch,
+            // commands::pause_face_detection_batch,
+            // commands::resume_face_detection_batch,
+            // commands::stop_face_detection_batch,
+            // commands::get_face_detection_status,
+            // commands::get_face_detection_stats,
+            // commands::tag_face,
+            // commands::get_all_people,
+            // commands::get_faces_by_person,
+            // commands::remove_face_tag,
+            // commands::delete_person,
+            // commands::get_similar_faces,
+            // REMOVED: Object detection commands (unused AI features)
+            // commands::object_commands::detect_objects,
+            // commands::object_commands::get_object_classes,
+            // commands::object_commands::is_object_detection_available,
+            // commands::object_commands::save_detections,
+            // commands::object_commands::load_detections,
+            // commands::object_commands::get_detected_classes,
+            // commands::object_commands::filter_photos_by_objects,
+            // commands::object_commands::get_object_class_counts,
+            // commands::object_commands::remove_detections,
+            // commands::object_commands::add_manual_object_tag,
+            // commands::object_commands::remove_object_tag,
+            // commands::object_commands::start_object_detection_batch,
+            // commands::object_commands::pause_object_detection_batch,
+            // commands::object_commands::resume_object_detection_batch,
+            // commands::object_commands::stop_object_detection_batch,
+            // commands::object_commands::get_object_detection_status,
+            // commands::object_commands::search_objects_semantic,
+            // commands::object_commands::get_semantic_groups,
+            // commands::object_commands::get_semantic_group_classes,
+            // commands::object_commands::suggest_activities_for_photo,
+            // commands::object_commands::get_activity_tags_for_photo,
+            // commands::object_commands::add_activity_tag,
+            // commands::object_commands::remove_activity_tag,
+            // commands::object_commands::reject_activity_suggestion,
+            // commands::object_commands::get_activity_counts,
             commands::backup_commands::get_backup_config,
             commands::backup_commands::set_backup_config,
             commands::backup_commands::save_backup_config,
@@ -313,6 +333,10 @@ pub fn run() {
             commands::google_backup_commands::upload_photo_to_drive,
             commands::google_backup_commands::list_backup_files,
             commands::google_backup_commands::add_photo_to_backup_queue,
+            commands::start_file_watcher_command,
+            commands::stop_file_watcher_command,
+            commands::is_file_watcher_running_command,
+            commands::get_watched_path_command,
             commands::google_backup_commands::get_backup_queue_status,
             commands::google_backup_commands::process_backup_queue,
             commands::google_backup_commands::clear_google_backup_queue,
@@ -324,11 +348,12 @@ pub fn run() {
             commands::google_backup_commands::resume_google_backup,
             commands::google_backup_commands::process_entire_backup_queue,
             commands::google_backup_commands::add_photos_to_backup_queue,
-            commands::model_commands::download_yolo_model_command,
-            commands::model_commands::download_face_model_command,
-            commands::model_commands::check_model_status,
-            commands::model_commands::cleanup_partial_model_downloads,
-            commands::model_commands::verify_model_integrity,
+            // REMOVED: Model commands (unused AI features)
+            // commands::model_commands::download_yolo_model_command,
+            // commands::model_commands::download_face_model_command,
+            // commands::model_commands::check_model_status,
+            // commands::model_commands::cleanup_partial_model_downloads,
+            // commands::model_commands::verify_model_integrity,
             commands::preset_commands::save_color_grading_preset,
             commands::preset_commands::load_color_grading_preset,
             commands::preset_commands::get_color_grading_presets,
@@ -355,7 +380,21 @@ pub fn run() {
             commands::get_photo_tags_command,
             commands::search_tags_command,
             commands::get_all_tags_command,
-            commands::batch_save_tags_command
+            commands::batch_save_tags_command,
+            commands::read_image_as_data_url,
+            commands::read_thumbnail_as_data_url,
+            commands::init_advanced_image_loading,
+            commands::load_image_progressive,
+            commands::load_image_size,
+            commands::preload_adjacent_images,
+            commands::cancel_preloads,
+            commands::get_advanced_cache_statistics,
+            commands::get_preload_status,
+            commands::clear_advanced_cache,
+            commands::update_advanced_cache_config,
+            commands::get_advanced_image_metrics,
+            commands::is_advanced_image_loading_available,
+            commands::get_default_advanced_image_config
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

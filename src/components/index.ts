@@ -5,6 +5,8 @@ export { PhotoThumbnail } from './gallery/PhotoThumbnail';
 export { FullscreenViewer } from './viewer/FullscreenViewer';
 export { FilterBar } from './filters/FilterBar';
 export { ThumbnailProgressBar } from './ThumbnailProgressBar';
+export { LoadingScreen } from './LoadingScreen';
+export { DevModeStabilityMonitor } from './DevModeStabilityMonitor';
 export { AlbumList, AlbumManager } from './albums';
 export { TagChip } from './tags/TagChip';
 export { TagEditorDialog } from './tags/TagEditorDialog';

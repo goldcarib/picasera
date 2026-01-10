@@ -51,8 +51,10 @@ export const useFilteredPhotos = (
   ratingFilter: RatingFilterOption | null = null
 ): Photo[] => {
   return useMemo(() => {
-    // Debug logging for color filter
-    if (colorFilter) {
+    const startTime = performance.now();
+    
+    // Debug logging for color filter (only if color filter is active)
+    if (colorFilter && import.meta.env.DEV) {
       const photosWithColors = photos.filter(p => p.dominant_colors && p.dominant_colors.length > 0);
       const maxDistance = (colorThreshold / 100) * 150;
       
@@ -60,14 +62,6 @@ export const useFilteredPhotos = (
       console.log(`  Target: RGB(${colorFilter.r}, ${colorFilter.g}, ${colorFilter.b})`);
       console.log(`  Threshold: ${colorThreshold}% (max distance: ${maxDistance.toFixed(1)})`);
       console.log(`  Photos with color data: ${photosWithColors.length} / ${photos.length}`);
-      
-      if (photosWithColors.length > 0) {
-        // Sample first 3 photos' colors
-        console.log(`  Sample colors from first 3 photos:`);
-        photosWithColors.slice(0, 3).forEach((p, i) => {
-          console.log(`    Photo ${i + 1}:`, p.dominant_colors?.map(c => `RGB(${c.r},${c.g},${c.b})`).join(', '));
-        });
-      }
     }
     
     const filtered = photos.filter(photo => {
@@ -186,7 +180,14 @@ export const useFilteredPhotos = (
       return true;
     });
     
-    if (colorFilter) {
+    const endTime = performance.now();
+    const filterTime = endTime - startTime;
+    
+    if (import.meta.env.DEV && filterTime > 50) {
+      console.log(`⚠️ [PERF] Filtering took ${filterTime.toFixed(2)}ms for ${photos.length} photos → ${filtered.length} results`);
+    }
+    
+    if (colorFilter && import.meta.env.DEV) {
       console.log(`  ✓ Matches found: ${filtered.length}`);
     }
     

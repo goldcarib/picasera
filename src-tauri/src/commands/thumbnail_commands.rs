@@ -11,7 +11,14 @@ pub struct ThumbnailServiceState {
 /// Gets the cached thumbnail path if it exists (non-blocking, doesn't generate)
 #[tauri::command]
 pub fn get_cached_thumbnail_command(photo_path: String) -> Result<Option<String>, String> {
-    cache::get_cached_thumbnail(&photo_path)
+    use std::time::Instant;
+    let start = Instant::now();
+    eprintln!("[RUST-PERF] get_cached_thumbnail_command called for: {}", photo_path);
+    
+    let result = cache::get_cached_thumbnail(&photo_path);
+    
+    eprintln!("[RUST-PERF] get_cached_thumbnail_command completed in: {:?}", start.elapsed());
+    result
 }
 
 /// Gets or generates a thumbnail for a photo (async to avoid blocking)
@@ -141,4 +148,18 @@ pub fn remove_thumbnail_command(photo_path: String) -> Result<bool, String> {
 #[tauri::command]
 pub fn batch_remove_thumbnails_command(photo_paths: Vec<String>) -> Result<usize, String> {
     cache::batch_remove_thumbnails(&photo_paths)
+}
+
+/// Batch check for cached thumbnails (returns map of path -> thumbnail_path)
+/// This is much more efficient than checking individually
+#[tauri::command]
+pub fn batch_check_thumbnails_command(photo_paths: Vec<String>) -> Result<std::collections::HashMap<String, Option<String>>, String> {
+    let mut results = std::collections::HashMap::new();
+    
+    for path in photo_paths {
+        let thumbnail = cache::get_cached_thumbnail(&path).unwrap_or(None);
+        results.insert(path, thumbnail);
+    }
+    
+    Ok(results)
 }

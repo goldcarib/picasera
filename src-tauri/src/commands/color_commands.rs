@@ -34,119 +34,75 @@ pub fn extract_photo_colors(path: String) -> Result<Vec<RgbColor>, String> {
 }
 
 /// Re-index all photos to extract color data for those missing it
-/// Runs in background thread and emits progress events to the frontend
+/// Uses streaming approach to avoid UI freezing - processes photos one by one with progress events
 #[tauri::command]
 pub async fn reindex_colors(window: Window) -> Result<usize, String> {
-    use std::sync::{Arc, Mutex};
-    use rayon::prelude::*;
+    // Get photos without color data from database
+    let photos_to_process = repository::get_photos_without_colors()?;
     
-    // Load existing index
-    let photos = repository::load_index()?;
+    let total = photos_to_process.len();
     
-    // Find photos that need color extraction
-    let photos_to_process: Vec<(usize, Photo)> = photos
-        .into_iter()
-        .enumerate()
-        .filter(|(_, p)| p.dominant_colors.is_none())
-        .collect();
-    
-    let needs_processing = photos_to_process.len();
-    
-    if needs_processing == 0 {
+    if total == 0 {
         return Ok(0);
     }
     
-    eprintln!("🎨 Starting color extraction for {} photos...", needs_processing);
+    eprintln!("🎨 Starting streaming color extraction for {} photos...", total);
     
-    // Shared state for progress tracking
-    let processed = Arc::new(Mutex::new(0usize));
-    let updated = Arc::new(Mutex::new(0usize));
-    let results = Arc::new(Mutex::new(Vec::new()));
+    // Emit start event
+    let _ = window.emit("color-reindex-progress", serde_json::json!({
+        "processed": 0,
+        "total": total,
+        "current_path": "",
+        "updated": 0,
+    }));
     
-    // Clone for the background task
-    let window_clone = window.clone();
-    let processed_clone = processed.clone();
-    let updated_clone = updated.clone();
-    let results_clone = results.clone();
+    let mut updated_count = 0;
     
-    // Spawn background task
-    tokio::task::spawn_blocking(move || {
-        // Process photos in parallel using rayon
-        photos_to_process.par_iter().for_each(|(idx, photo)| {
-            let photo_path = Path::new(&photo.path);
-            
-            if !photo_path.exists() {
-                eprintln!("Photo not found, skipping: {}", photo.path);
-                return;
-            }
-            
-            // Extract colors
-            match color_extractor::extract_dominant_colors(photo_path, 5) {
-                Ok(colors) => {
-                    // Store result
-                    {
-                        let mut res = results_clone.lock().unwrap();
-                        res.push((*idx, colors));
-                    }
-                    
-                    // Update counters
-                    {
-                        let mut upd = updated_clone.lock().unwrap();
-                        *upd += 1;
-                    }
-                }
-                Err(e) => {
-                    eprintln!("Failed to extract colors for {}: {}", photo.path, e);
-                }
-            }
-            
-            // Update progress
-            let current_processed = {
-                let mut proc = processed_clone.lock().unwrap();
-                *proc += 1;
-                *proc
-            };
-            
-            let current_updated = {
-                let upd = updated_clone.lock().unwrap();
-                *upd
-            };
-            
-            // Emit progress every 5 photos
-            if current_processed % 5 == 0 || current_processed == needs_processing {
-                let _ = window_clone.emit("color-reindex-progress", serde_json::json!({
-                    "processed": current_processed,
-                    "total": needs_processing,
-                    "current_path": &photo.path,
-                    "updated": current_updated,
-                }));
-            }
-        });
-    }).await.map_err(|e| format!("Background task failed: {}", e))?;
-    
-    // Apply results to photos
-    let mut photos = repository::load_index()?;
-    let results = results.lock().unwrap();
-    
-    for (idx, colors) in results.iter() {
-        if *idx < photos.len() {
-            photos[*idx].dominant_colors = Some(colors.clone());
+    // Process photos one by one to avoid UI freezing
+    for (index, photo) in photos_to_process.iter().enumerate() {
+        let path = Path::new(&photo.path);
+        
+        if !path.exists() {
+            eprintln!("Photo not found, skipping: {}", photo.path);
+            continue;
         }
+        
+        // Extract colors using optimized thumbnail-based approach
+        match color_extractor::extract_dominant_colors(path, 5) {
+            Ok(colors) => {
+                // Save colors to database immediately
+                if let Err(e) = repository::save_photo_colors(&photo.path, &colors) {
+                    eprintln!("Failed to save colors for {}: {}", photo.path, e);
+                } else {
+                    updated_count += 1;
+                }
+            }
+            Err(e) => {
+                eprintln!("Failed to extract colors for {}: {}", photo.path, e);
+            }
+        }
+        
+        // Emit progress every photo (since we're processing one at a time)
+        let _ = window.emit("color-reindex-progress", serde_json::json!({
+            "processed": index + 1,
+            "total": total,
+            "current_path": &photo.path,
+            "updated": updated_count,
+        }));
+        
+        // Small delay to prevent overwhelming the UI
+        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
     }
     
-    let final_updated = *updated.lock().unwrap();
-    
-    // Save all at once
-    repository::save_index(&photos)?;
-    eprintln!("✓ Saved color data for {} photos", final_updated);
+    eprintln!("✓ Color extraction complete: {} photos processed, {} updated", total, updated_count);
     
     // Emit completion
     let _ = window.emit("color-reindex-complete", serde_json::json!({
-        "total": needs_processing,
-        "updated": final_updated,
+        "total": total,
+        "updated": updated_count,
     }));
     
-    Ok(final_updated)
+    Ok(updated_count)
 }
 
 /// Filter photos by color similarity
@@ -263,62 +219,24 @@ pub fn clear_all_colors_and_reextract(app_handle: AppHandle) -> Result<usize, St
     Ok(cleared_count)
 }
 
-/// Auto-start color extraction after scan (simplified, non-blocking)
+/// Auto-start color extraction after scan (DISABLED to prevent UI freezing)
 /// This is called automatically after a directory scan completes
 pub async fn auto_start_color_extraction(photos: Vec<Photo>, window: Window) {
-    use rayon::prelude::*;
+    // TEMPORARILY DISABLED: Auto color extraction was causing UI freezing
+    // Users can manually start color extraction from Settings > Color Filtering
     
-    // Filter photos without colors
-    let photos_to_process: Vec<Photo> = photos
-        .into_iter()
+    let photos_without_colors = photos
+        .iter()
         .filter(|p| p.dominant_colors.is_none())
-        .collect();
+        .count();
     
-    if photos_to_process.is_empty() {
-        return; // Nothing to do
-    }
-    
-    let total = photos_to_process.len();
-    
-    eprintln!("🎨 Auto-starting color extraction for {} photos...", total);
-    
-    // Emit start event
-    let _ = window.emit("color-extraction-started", serde_json::json!({
-        "total": total,
-    }));
-    
-    // Spawn background task
-    let window_clone = window.clone();
-    tokio::task::spawn_blocking(move || {
-        // Process in parallel (3 threads to not overwhelm system)
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(3)
-            .build()
-            .unwrap_or_else(|_| rayon::ThreadPoolBuilder::new().build().unwrap());
+    if photos_without_colors > 0 {
+        eprintln!("🎨 Skipping auto color extraction for {} photos to prevent UI freezing", photos_without_colors);
+        eprintln!("   Users can manually start color extraction from Settings > Color Filtering");
         
-        pool.install(|| {
-            photos_to_process.par_iter().for_each(|photo| {
-                let photo_path = Path::new(&photo.path);
-                
-                if !photo_path.exists() {
-                    return;
-                }
-                
-                // Extract colors
-                if let Ok(colors) = color_extractor::extract_dominant_colors(photo_path, 5) {
-                    // Save to database immediately
-                    if let Err(e) = repository::save_photo_colors(&photo.path, &colors) {
-                        eprintln!("Failed to save colors for {}: {}", photo.path, e);
-                    }
-                }
-            });
-        });
-        
-        // Emit completion
-        let _ = window_clone.emit("color-extraction-complete", serde_json::json!({
-            "total": total,
+        // Emit a notification that color extraction is available
+        let _ = window.emit("color-extraction-available", serde_json::json!({
+            "photos_without_colors": photos_without_colors,
         }));
-        
-        eprintln!("✓ Color extraction complete for {} photos", total);
-    });
+    }
 }

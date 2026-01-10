@@ -5,15 +5,27 @@ use std::path::Path;
 
 /// Extracts dominant colors from an image using a simple k-means-like approach
 /// Returns up to 5 dominant colors sorted by frequency
+/// PERFORMANCE OPTIMIZATION: Uses cached thumbnails when available to avoid reading large original files
 pub fn extract_dominant_colors(path: &Path, max_colors: usize) -> Result<Vec<RgbColor>, String> {
-    // Load image at reduced size for performance
-    let img = image::open(path)
-        .map_err(|e| format!("Failed to open image for color extraction: {}", e))?;
+   
+    // Try to use cached thumbnail first for much better performance
+    let img = if let Ok(Some(thumbnail_path)) = crate::cache::get_cached_thumbnail(&path.to_string_lossy()) {
+        // Use cached thumbnail - much faster than original file
+        image::open(&thumbnail_path)
+            .map_err(|e| format!("Failed to open cached thumbnail for color extraction: {}", e))?
+    } else {
+        // Fallback to original file if no thumbnail available
+        let img = image::open(path)
+            .map_err(|e| format!("Failed to open image for color extraction: {}", e))?;
+         // If the image is tiny, it's probably an icon
+        if img.width() < 100 || img.height() < 100 {
+            return Err("Image dimensions too small for color extraction".into());
+        }
+        // Resize to max 200x200 for faster processing (same as thumbnail size)
+        resize_for_analysis(&img)
+    };
     
-    // Resize to max 200x200 for faster processing
-    let img = resize_for_analysis(&img);
-    
-    // Sample pixels and quantize colors
+    // Sample pixels and quantize colors (img is already resized if from thumbnail)
     let color_histogram = build_color_histogram(&img);
     
     // Get top N colors by frequency

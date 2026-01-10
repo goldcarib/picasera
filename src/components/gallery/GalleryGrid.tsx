@@ -1,7 +1,13 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Photo } from '../../types';
 import { PhotoThumbnail } from './PhotoThumbnail';
-import { SimpleVirtualGrid } from './SimpleVirtualGrid';
+import { EnhancedVirtualGrid } from './EnhancedVirtualGrid';
+import { useAppStore } from '../../stores/appStore';
+
+// PERFORMANCE MONITORING TEMPORARILY DISABLED - CAUSING RENDERING ISSUES
+// import { useRenderOptimization, useMemoizedPhotos } from '../../hooks/useRenderOptimization';
+const EMPTY_SET = new Set<string>();
+const EMPTY_MAP = new Map<string, string[]>();
 
 interface GalleryGridProps {
   photos: Photo[];
@@ -16,18 +22,77 @@ interface GalleryGridProps {
 
 // Threshold for switching to virtual scrolling
 // Lower threshold = better performance for large libraries
-const VIRTUAL_SCROLL_THRESHOLD = 100;
+// Optimized: Use virtual scrolling for 25+ photos to ensure smooth performance
+const VIRTUAL_SCROLL_THRESHOLD = 25;
 
-export const GalleryGrid: React.FC<GalleryGridProps> = ({
+export const GalleryGrid: React.FC<GalleryGridProps> = React.memo(({
   photos,
   loading = false,
   onPhotoClick,
   onPhotoContextMenu,
-  selectedPhotoPaths = new Set(),
+  selectedPhotoPaths = EMPTY_SET, // Use the stable reference
   multiSelectMode = false,
   onToggleSelect,
-  matchedTagsByPhoto = new Map(),
+  matchedTagsByPhoto = EMPTY_MAP, // Use the stable reference
 }) => {
+  const renderStart = React.useRef<number>(0);
+  const setComplete = useAppStore(state => state.setInitialScanComplete);
+  const isComplete = useAppStore(state => state.isInitialScanComplete);
+
+  useEffect(() => {
+    console.log(isComplete);
+    console.log(photos.length);
+    if (isComplete || photos.length === 0) return;
+
+    // Every time 'photos.length' changes, we reset this timer.
+    // It will only fire once the length hasn't changed for 2 seconds.
+    const timer = setTimeout(() => {
+      //console.log("🛠️ Photos list stable for 2s. Unlocking thumbnails.");
+      setComplete(true);
+    }, 2000);
+
+    return () => clearTimeout(timer);
+  }, [photos.length, isComplete]);
+
+  // 2. Consolidate performance tracking into one Effect
+  React.useEffect(() => {
+    if (import.meta.env.DEV) {
+      const renderTime = performance.now() - renderStart.current;
+      if (renderTime > 16) {
+        console.log(`[PERF] GalleryGrid render: ${renderTime.toFixed(2)}ms`);
+      }
+    }
+  });
+
+  // Set the start time for the NEXT render tracking
+  renderStart.current = performance.now();
+
+  // 3. Fix memoization dependency
+  const memoizedPhotos = React.useMemo(() => photos, [photos, loading]);
+
+  // 4. Remove side-effects (setTimeout) from the render body
+  if (import.meta.env.DEV) {
+     console.log('🖼️ [GALLERY] Render cycle complete', { count: photos.length });
+  }
+  
+  
+  // Debug logging
+  if (import.meta.env.DEV) {
+    console.log('🖼️ [GALLERY] GalleryGrid render:', { 
+      photosLength: photos.length, 
+      loading, 
+      memoizedLength: memoizedPhotos.length,
+      usingVirtualGrid: memoizedPhotos.length > VIRTUAL_SCROLL_THRESHOLD
+    });
+    
+    // Add performance timing
+    /*const perfStart = performance.now();
+    setTimeout(() => {
+      const perfEnd = performance.now();
+      console.log(`🚀 [PERF] GalleryGrid component ready in ${(perfEnd - perfStart).toFixed(2)}ms`);
+    }, 0);*/
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -44,19 +109,20 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="text-center text-gray-400">
           <p className="text-lg">No photos to display</p>
+          <p className="text-sm mt-2">Photos array length: {photos.length}</p>
         </div>
       </div>
     );
   }
 
-  // Use virtual scrolling for large libraries
-  if (photos.length > VIRTUAL_SCROLL_THRESHOLD) {
+  // Use enhanced virtual scrolling for large libraries
+  if (memoizedPhotos.length > VIRTUAL_SCROLL_THRESHOLD) {
     return (
-      <SimpleVirtualGrid 
-        photos={photos} 
+      <EnhancedVirtualGrid 
+        photos={memoizedPhotos} 
         onPhotoClick={onPhotoClick} 
         onPhotoContextMenu={onPhotoContextMenu}
-        selectedPhotoPaths={selectedPhotoPaths}
+        selectedPhotoPaths={selectedPhotoPaths as Set<string>}
         multiSelectMode={multiSelectMode}
         onToggleSelect={onToggleSelect}
         matchedTagsByPhoto={matchedTagsByPhoto}
@@ -67,7 +133,7 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
   // Use regular grid for small libraries
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-2 p-4">
-      {photos.map((photo, index) => (
+      {memoizedPhotos.map((photo, index) => (
         <PhotoThumbnail
           key={photo.path}
           photo={photo}
@@ -81,4 +147,13 @@ export const GalleryGrid: React.FC<GalleryGridProps> = ({
       ))}
     </div>
   );
-};
+}, (prevProps, nextProps) => {
+  // Custom memoization check for optimal performance
+  return (
+    prevProps.photos.length === nextProps.photos.length &&
+    prevProps.loading === nextProps.loading &&
+    prevProps.multiSelectMode === nextProps.multiSelectMode &&
+    (prevProps.selectedPhotoPaths?.size || 0) === (nextProps.selectedPhotoPaths?.size || 0) &&
+    (prevProps.matchedTagsByPhoto?.size || 0) === (nextProps.matchedTagsByPhoto?.size || 0)
+  );
+});
