@@ -115,7 +115,3 @@ See the `.kiro/steering/` directory for detailed documentation:
 - `security-policies.md` - Security best practices
 - `design.md` - Architecture and design patterns
 - `tasks.md` - Implementation roadmap
-
-## License
-
-[Add your license here]
